@@ -2,6 +2,8 @@
 
 How Curltale AI is put together and why. The README is the user-facing reference; this note records the design decisions behind it.
 
+Larger decisions that set the direction for future releases are recorded one per file in [decisions/](decisions/), starting with [0001: data access is decided by the customer's data platform](decisions/0001-data-access.md) , [0002: agents serving external users are scoped from root entities](decisions/0002-external-agents.md) and [0003: Curltale runs as several instances](decisions/0003-several-instances.md).
+
 ## 1. Goal
 
 One product with two halves that share one login, one settings page, one activity log, one MCP endpoint and one assistant:
