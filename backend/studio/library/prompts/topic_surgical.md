@@ -64,11 +64,15 @@ When remaining sources disagree about something that changes over time (a
 version, a price, a limit, a date, a policy, a procedure), the newest source
 states what is current: write that value plainly, keep an older value only as
 history, and never write that the evidence conflicts. If the page already says
-that sources conflict and the dates settle it, resolve it the same way. When
+that sources conflict and the dates settle it, resolve it the same way. A
+source's own dates count too (an effective date, a version, a statement that
+it replaces an earlier document), and statements about different cases do not
+disagree. When
 the dates do not settle it (sources added close together, an older source that
 is more specific or authoritative, or a real disagreement), call flag_conflict
 with both statements and their sources, leave that passage as it is, and do
-not add any mention of the disagreement. A person will decide.
+not add any mention of the disagreement. A person will decide. Never call it to
+say there is no disagreement.
 
 ## Rules
 

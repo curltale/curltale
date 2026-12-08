@@ -3,7 +3,7 @@ The wiki steps (writing, verifying, finding topics) are added after this one. Ea
 import hashlib
 from .. import config, embeddings, llm, settings, vectors
 from ..db import conn, J
-from . import bridge, chunking, converter, extract, fetch, figures, interview, jobs, localocr, scope as S, storage, topics, wiki
+from . import bridge, chunking, converter, extract, fetch, figures, index, interview, jobs, localocr, scope as S, storage, topics, wiki, words
 
 BATCH = 16
 MAX_FILE_BYTES = 500 * 1024 * 1024
@@ -75,7 +75,7 @@ def embed_chunks(rows, ctx=None, lo=50, hi=95):
         vecs = embeddings.embed([t for _, t in batch])
         with conn() as c:
             for (cid, _), v in zip(batch, vecs):
-                c.execute(f'UPDATE library.source_chunk SET embedding=%s::{cast} WHERE id=%s', (embeddings.vec_literal(v), cid))
+                c.execute(f'UPDATE library.source_chunk SET embedding=%s::{cast}, embedded_as={index.EMBEDDED_AS} WHERE id=%s', (embeddings.vec_literal(v), cid))
         done += len(batch)
         if ctx:
             ctx.progress('embedding passages', lo + int((hi - lo) * done / len(rows)))
@@ -146,8 +146,11 @@ def ingest(job, ctx):
             c.execute('INSERT INTO library.source_text (source_id,collection_id,title,text,extractor) VALUES (%s,%s,%s,%s,%s)', (sid, col, res.title, res.text, fname.rsplit('.', 1)[-1].lower()))
             ids = []
             for p in parts:
-                ids.append(c.execute('INSERT INTO library.source_chunk (collection_id,source_id,idx,text,tokens,char_start,char_end,heading_path,location) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
-                                     (col, sid, p['idx'], p['text'], p['tokens'], p['char_start'], p['char_end'], p['heading_path'], p['location'])).fetchone()['id'])
+                wsql, wpar = index.insert_values(c, col, p['text'])
+                ids.append(c.execute(f'INSERT INTO library.source_chunk (collection_id,source_id,idx,text,tokens,char_start,char_end,heading_path,location,tsv,tsv_lang,nwords) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,{wsql}) RETURNING id',
+                                     (col, sid, p['idx'], p['text'], p['tokens'], p['char_start'], p['char_end'], p['heading_path'], p['location'], *wpar)).fetchone()['id'])
+        words.touch(col, 'source')
+        place = res.title or fname.rsplit('.', 1)[0]
         for key in unused:                                                  # images of the previous version that this one no longer has
             try:
                 storage.store().delete(key)
@@ -156,7 +159,7 @@ def ingest(job, ctx):
         embedded = 0
         if embeddings.available():
             ctx.progress('embedding passages', 50)
-            embedded = embed_chunks(list(zip(ids, [p['text'] for p in parts])), ctx)
+            embedded = embed_chunks(list(zip(ids, [index.place_text(place, p['heading_path'], p['text']) for p in parts])), ctx)
         else:
             res.notes.append('passages are not embedded yet: no embedding model is available, so search uses keywords only')
         wiki_status = 'skipped'
@@ -197,9 +200,8 @@ def backfill_embeddings(limit=2000):
     """Passages without a vector (an embedding model that was missing, or a changed vector size): compute them. Returns how many."""
     if not embeddings.available():
         return 0
-    with conn() as c:
-        rows = c.execute('SELECT id, text FROM library.source_chunk WHERE embedding IS NULL ORDER BY id LIMIT %s', (limit,)).fetchall()
-    return embed_chunks([(r['id'], r['text']) for r in rows]) if rows else 0
+    rows = index.stale_rows('library.source_chunk', limit)
+    return embed_chunks(rows) if rows else 0
 
 
 @jobs.handler('source.wiki')

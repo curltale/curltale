@@ -271,13 +271,36 @@ def test_an_approval_lands_on_top_of_a_page_published_after_the_change_was_held(
     seen = {}
     def writer(cid, sid, cand, source_md, existing, *a_, strict=False, **kw):
         seen.update(existing=existing, strict=strict, claims=[x['text'] for x in cand['claims']])
-        return '# Refund policy\n\n- A yearly plan is refundable within fourteen days. [c3]\n- Refunds are paid to the original card. [c2]\n'
+        return ('# Refund policy\n\n- A yearly plan is refundable within fourteen days. [c3]\n- A monthly plan ends with the billing period. [c2]\n'
+                '- Refunds are paid to the original card.\n')
     monkeypatch.setattr(topics, 'write_topic_markdown', writer)
     assert client.post(f"/api/library/collections/{a}/conflicts/{k['id']}/approve").json()['status'] == 'approving'
     _run()
     t = _topic(client, a)
     assert t['version'] == 4 and 'fourteen days' in t['markdown'] and 'original card' in t['markdown']        # the newest page, with the change, is what readers get
     assert seen['strict'] is True and 'original card' in seen['existing'] and any('fourteen' in x for x in seen['claims'])     # written on top of the page published meanwhile
+
+
+def test_an_approval_that_would_lose_a_verified_fact_publishes_nothing(client, world, gate, monkeypatch):
+    """Step 2b of record 0000: an approved change was written again without a rule another source still states, and the rule was gone for readers."""
+    a = world['a']['id']
+    gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])
+    _two_sources(client, a, None)
+    k = client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts'][0]
+    with db.conn() as c:
+        row = c.execute("SELECT id, collection_id FROM library.topic WHERE slug='refund-policy'").fetchone()
+    topics.store_version(row['collection_id'], row['id'], _topic(client, a)['markdown'] + '\n', 'a revision published meanwhile')
+    calls = []
+    def writer(cid, sid, cand, source_md, existing, *a_, must_state=None, **kw):     # both attempts leave the monthly rule out
+        calls.append(must_state)
+        return '# Refund policy\n\n- A yearly plan is refundable within fourteen days. [c3]\n'
+    monkeypatch.setattr(topics, 'write_topic_markdown', writer)
+    client.post(f"/api/library/collections/{a}/conflicts/{k['id']}/approve")
+    _run()
+    assert calls[0] is None and [x['text'] for x in calls[1]] == ['A monthly plan ends with the billing period.']   # asked once more, with the fact named
+    t = _topic(client, a)
+    assert t['version'] == 3 and 'monthly plan ends' in t['markdown']                                        # nothing published: the rule is still there
+    assert topics.conflict_detail(a, k['id'])['status'] == 'open' and 'monthly plan ends with the billing period' in (topics.approval_job(a, k['id'])['error'] or '')
 
 
 def test_a_failed_writer_leaves_the_change_open_and_the_topic_untouched(client, world, gate, monkeypatch):
@@ -318,3 +341,56 @@ def test_without_an_ai_model_an_approval_that_needs_the_writer_is_refused_and_on
     r = client.post(f"/api/library/collections/{a}/conflicts/{k['id']}/approve")
     assert r.status_code == 200 and r.json() == {'ok': True, 'status': 'approved', 'version': 2}       # published at once, no model needed
     assert _topic(client, a)['version'] == 2
+
+
+def test_a_suspected_contradiction_the_dates_settle_is_published_not_held(client, world, gate):
+    """Step 2b: the analyzer does not see the sources' dates, so its suspicion goes to the writer, which settles it (a newer price list) without a person."""
+    a = world['a']['id']
+    f = gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])
+    f.dates_settle = True
+    _two_sources(client, a, None)
+    assert client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts'] == []
+    t = _topic(client, a)
+    assert t['version'] == 2 and 'fourteen' in t['markdown']
+    assert 'may contradict this statement of the existing page:\n\n> ' + C1 in f.writer_inputs[-1]          # the writer was told what the analyzer suspected
+
+
+def test_an_update_that_drops_another_sources_fact_is_held_and_approving_it_withdraws_the_fact(client, world, gate, monkeypatch):
+    a = world['a']['id']
+    f = gate([analysis(dict(REFUNDS, links=[])), analysis(dict(REFUNDS, action='update', existing_slug='refund-policy', aliases=[], links=[]))])
+    _as(client, 'ann'); _upload(client, a, 'one.md', DOC)
+    _run()
+    real = topics.write_topic_markdown
+    tries = []
+    def forgetful(cid, sid, cand, source_md, existing='', **kw):                       # writes the page without the monthly rule, twice
+        tries.append(kw.get('must_state'))
+        return real(cid, sid, cand, source_md, existing, **kw).replace('- A monthly plan ends with the billing period.', '- (left out)')
+    monkeypatch.setattr(topics, 'write_topic_markdown', forgetful)
+    with db.conn() as c:                                                                # the rule is also stated by another source: it must stay
+        tid = c.execute("SELECT id FROM library.topic WHERE slug='refund-policy'").fetchone()['id']
+        c.execute("INSERT INTO library.claim_source (collection_id,claim_id,source_id,quote) SELECT collection_id, id, NULL, 'Monthly plans end with the billing period' FROM library.claim WHERE topic_id=%s AND n=2", (tid,))
+    _upload(client, a, 'two.md', DOC + OTHER)
+    _run()
+    assert len(tries) == 2 and [x['text'] for x in tries[1]] == ['A monthly plan ends with the billing period.']
+    ks = client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts']
+    assert len(ks) == 1 and ks[0]['kind'] == 'missing_facts' and '(2) A monthly plan ends with the billing period.' in ks[0]['description']
+    assert _topic(client, a)['version'] == 1                                            # readers keep the page that states it
+    client.post(f"/api/library/collections/{a}/conflicts/{ks[0]['id']}/approve")
+    _run()
+    t = _topic(client, a)
+    assert t['version'] == 2 and 'monthly plan' not in t['markdown']                   # a person accepted the page without it
+    assert 2 not in [c['n'] for c in t['claims']]                                      # and the fact is withdrawn, not left active and unstated
+
+
+def test_the_health_check_names_a_verified_fact_its_page_does_not_state(client, world, gate):
+    a = world['a']['id']
+    gate([analysis(dict(REFUNDS, links=[]))])
+    _as(client, 'ann'); _upload(client, a, 'one.md', DOC)
+    _run()
+    assert not [f for f in health.run(a) if f['kind'] == 'fact_not_on_page']
+    with db.conn() as c:
+        row = c.execute("SELECT id, collection_id FROM library.topic WHERE slug='refund-policy'").fetchone()
+    page = _topic(client, a)['markdown']
+    topics.store_version(row['collection_id'], row['id'], '\n'.join(l for l in page.splitlines() if 'monthly plan' not in l.lower()), 'a rewrite that lost a fact')
+    found = [f for f in health.run(a) if f['kind'] == 'fact_not_on_page']
+    assert len(found) == 1 and found[0]['topic'] == 'refund-policy' and 'A monthly plan ends with the billing period.' in found[0]['message']

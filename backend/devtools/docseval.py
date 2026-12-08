@@ -216,7 +216,7 @@ def run(a):
         rank = found_at([page(s) for s in slugs], c.get('expect') or []) if c['kind'] != 'none' else None
         meta = default.get('meta') or {}
         out.append({'q': q, 'kind': c['kind'], 'tags': c.get('tags') or [], 'expect': c.get('expect') or [], 'rank': rank, 'answerable': bool(default.get('answerable')),
-                    'confidence': default.get('confidence'), 'not_in_documents': default.get('not_in_documents') or [], 'best_relevance': meta.get('best_relevance'),
+                    'confidence': default.get('confidence'), 'not_in_documents': default.get('not_in_documents') or [], 'best_relevance': meta.get('best_relevance'), 'words_found': meta.get('words_found'),
                     'tokens': meta.get('total_tokens'), 'ms': round(ms), 'topics': slugs[:5]})
         print(f'  {i}/{len(cases)}', end='\r')
     m = metrics(out)

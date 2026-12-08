@@ -269,7 +269,7 @@ CREATE TABLE IF NOT EXISTS library.topic_conflict (
   topic_id       uuid NOT NULL,
   version        int NOT NULL,                                -- the held version
   base_version   int,                                         -- the published version it was written from
-  kind           text NOT NULL CHECK (kind IN ('contradiction', 'duplicate_topic')),
+  kind           text NOT NULL CHECK (kind IN ('contradiction', 'duplicate_topic', 'missing_facts')),   -- missing_facts: the new version no longer states verified facts
   description    text NOT NULL,
   contradicts_n  int,                                         -- claim number on the topic that the new evidence contradicts
   duplicate_of   uuid,
@@ -405,3 +405,32 @@ CREATE TABLE IF NOT EXISTS library.question_miss (
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS question_miss_collection ON library.question_miss (collection_id, created_at DESC);
+
+-- a held change can be a version that no longer states verified facts (decision record 0000, build step 2b)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='topic_conflict_kind_check' AND pg_get_constraintdef(oid) LIKE '%missing_facts%') THEN
+    ALTER TABLE library.topic_conflict DROP CONSTRAINT IF EXISTS topic_conflict_kind_check;
+    ALTER TABLE library.topic_conflict ADD CONSTRAINT topic_conflict_kind_check CHECK (kind IN ('contradiction', 'duplicate_topic', 'missing_facts'));
+  END IF;
+END $$;
+
+-- word search (decision record 0000, decision 11): each collection's language, and BM25 statistics per collection and layer (library/words.py)
+ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS language text;              -- a text search configuration (english, italian, simple...); empty: the installation's default
+ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS indexed_language text;      -- the language its passages' word index is written in
+CREATE TABLE IF NOT EXISTS library.word_stat (
+  collection_id uuid NOT NULL REFERENCES library.collection ON DELETE CASCADE,
+  layer         text NOT NULL,                      -- topic, wiki, source
+  n             int NOT NULL,                       -- passages searched
+  avg_len       real NOT NULL,                      -- their average length in words
+  built_at      timestamptz NOT NULL DEFAULT now(),
+  dirty         boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (collection_id, layer)
+);
+CREATE TABLE IF NOT EXISTS library.word_df (
+  collection_id uuid NOT NULL REFERENCES library.collection ON DELETE CASCADE,
+  layer         text NOT NULL,
+  lexeme        text NOT NULL,
+  df            int NOT NULL,                       -- passages containing it
+  PRIMARY KEY (collection_id, layer, lexeme)
+);
+

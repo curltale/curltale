@@ -29,6 +29,52 @@ def norm(text):
     return re.sub(r'\s+', ' ', re.sub(r'[*_`#>\[\]]', '', text or '')).strip().casefold()
 
 
+# ---------------------------------------------------------------- does a page still state its facts
+_NUM = re.compile(r'\d+(?:[.,]\d+)*')
+_CODE = re.compile(r'\b[A-Za-z]+[-_]?\d+[A-Za-z0-9]*\b|\b[A-Z]{2,}\b')
+_STOP = set("""about above after again against also because been before being below between both cannot could does doing down during each from
+further have having here into itself just more most must only other over same shall should some such than that their them then there these they
+this those through under until very were what when where which while whom will with within without would your every either neither once whether
+upon onto""".split())
+STATED = 0.6                                       # share of a fact's words a page must contain (measured: no false alarm on 775 published facts)
+
+
+def _words(text):
+    return {w[:5] for w in re.findall(r'[a-z][a-z0-9]+', (text or '').lower()) if len(w) >= 4 and w not in _STOP}   # a crude stem: suspended ~ suspension
+
+
+def stated(page, texts):
+    """Does the page state a fact? Deterministic, no model: every number and code of the fact is on the page, and most of its words (by stem). Tried
+    on the claim and on each of its quotes; the best one counts."""
+    nums = {x.replace(',', '') for x in _NUM.findall(page or '')}
+    low, words = (page or '').lower(), _words(page)
+
+    def score(t):
+        if any(x.replace(',', '') not in nums for x in _NUM.findall(t)) or any(c.lower() not in low for c in _CODE.findall(t)):
+            return 0.0
+        w = _words(t)
+        return sum(x in words for x in w) / len(w) if w else 1.0
+    return max((score(t) for t in texts if t and t.strip()), default=1.0) >= STATED
+
+
+def unstated(page, claims):
+    """The claims ({'n', 'text', 'quote'}) the page no longer states."""
+    return [cl for cl in claims if not stated(page, [cl['text'], *(cl.get('quote') or '').split('\n')])]
+
+
+def kept_claims(c, tid, sid=None):
+    """The active claims of a topic that a new version must still state: those some other source supports (a source's own earlier claims may go
+    when it changes)."""
+    return [dict(r) for r in c.execute(
+        "SELECT cl.n, cl.text, string_agg(cs.quote, E'\n') AS quote FROM library.claim cl JOIN library.claim_source cs ON cs.claim_id=cl.id "
+        "WHERE cl.topic_id=%s AND cl.status='active' AND EXISTS (SELECT 1 FROM library.claim_source o WHERE o.claim_id=cl.id AND o.source_id IS DISTINCT FROM %s) "
+        "GROUP BY cl.n, cl.text ORDER BY cl.n", (tid, sid)).fetchall()]
+
+
+def missing_text(claims):
+    return 'This version no longer states these verified facts: ' + '; '.join(f"({c['n']}) {c['text']}" if c.get('n') else c['text'] for c in claims)
+
+
 # ---------------------------------------------------------------- finding topics
 def find(cid, ref, drafts=False, follow=True):
     """A topic of this collection by slug, title or alias (exact); an old address of a merged topic leads to the topic that took it over."""
@@ -98,8 +144,9 @@ WRITER_TOOLS = [
                                                                                       'limit': {'type': 'integer', 'description': 'Maximum results (1-8). Defaults to 5.', 'default': 5}}, 'required': ['query']}}},
     {'type': 'function', 'function': {'name': 'get_source_wiki', 'description': 'Fetch the full approved wiki markdown for a source by its source_id. Use this after search_source_wikis to read a relevant source in full.',
                                       'parameters': {'type': 'object', 'properties': {'source_id': {'type': 'string', 'description': 'Source ID as returned by search_source_wikis.'}}, 'required': ['source_id']}}},
-    {'type': 'function', 'function': {'name': 'flag_conflict', 'description': 'Report a disagreement between sources that the dates do not settle (sources of similar date, an older source that is more specific or authoritative, or a real disagreement rather than an update). The page is then held for a person to decide. Write the page without mentioning the disagreement.',
-                                      'parameters': {'type': 'object', 'properties': {'statements': {'type': 'string', 'description': 'The disagreeing statements, each with the source it comes from.'},
+    {'type': 'function', 'function': {'name': 'flag_conflict', 'description': 'Report a disagreement between sources that the dates do not settle (sources added close together with no date of their own that settles it, an older source that is more specific or authoritative, or a real disagreement rather than an update). Only for two statements about the same thing that cannot both be true; never to say there is no conflict. The page is then held for a person to decide. Write the page without mentioning the disagreement.',
+                                      'parameters': {'type': 'object', 'properties': {'statements': {'type': 'array', 'minItems': 2, 'description': 'The statements that cannot both be true, each with the source it comes from.',
+                                                                                                     'items': {'type': 'object', 'properties': {'statement': {'type': 'string'}, 'source_id': {'type': 'string'}}, 'required': ['statement', 'source_id']}},
                                                                                       'reason': {'type': 'string', 'description': 'One sentence: why the dates do not settle it.'}}, 'required': ['statements', 'reason']}}}
 ]
 
@@ -136,6 +183,27 @@ def cited_dates_block(cid, markdown):
     return '\n'.join(f'- `[source: {k}]` added {v}' for k, v in sorted(d.items(), key=lambda x: x[1])) if d else ''
 
 
+_NO_CONFLICT = re.compile(r'\bno (?:real |actual |genuine )?(?:conflict|contradiction|disagreement)|placeholder|not applicable|\bn/?a\b', re.I)
+
+
+def conflict_statements(value):
+    """The statements of a reported disagreement as one line, or '' when it is not one: fewer than two different statements, an empty list, or a
+    report that there is no conflict (models sometimes call the tool to say so)."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    if isinstance(value, list):
+        items = [(str(x.get('statement', '')).strip(), str(x.get('source_id') or x.get('source') or '').strip()) if isinstance(x, dict) else (str(x).strip(), '') for x in value]
+        items = [(t, src) for t, src in items if len(t) > 3 and not _NO_CONFLICT.search(t)]
+        if len({norm(t) for t, _ in items}) < 2:
+            return ''
+        return ' / '.join(f'"{t}"' + (f' `[source: {src}]`' if re.fullmatch(r'[0-9a-fA-F-]{36}', src) else f' ({src})' if src else '') for t, src in items)
+    text = str(value or '').strip()
+    return '' if len(re.sub(r'[\W_]+', '', text)) < 20 or _NO_CONFLICT.search(text) else text
+
+
 class TopicWriterTools(TopicTools):
     """The topic writer's tools: topics, plus the approved source wikis of the same collection (search_source_wikis / get_source_wiki), plus
     flag_conflict, which records a disagreement for a person to decide (self.flags)."""
@@ -147,9 +215,10 @@ class TopicWriterTools(TopicTools):
 
     def __call__(self, name, args):
         if name == 'flag_conflict':
-            what, why = str(args.get('statements', '')).strip(), str(args.get('reason', '')).strip()
+            what, why = conflict_statements(args.get('statements')), str(args.get('reason', '')).strip()
             if not what:
-                return json.dumps({'error': 'statements is required'})
+                return json.dumps({'error': 'Not recorded: a disagreement needs at least two different statements that cannot both be true, each with its source. '
+                                            'If there is none, do not call flag_conflict.'})
             self.flags.append({'statements': what[:1500], 'reason': why[:500]})
             return json.dumps({'ok': True, 'note': 'Recorded: the page will be held for a person to decide. Write the page without mentioning the disagreement.'})
         if name == 'search_source_wikis':
@@ -301,10 +370,24 @@ def _candidate_json(topic):
             'links': [{'target_title': l['target'], 'relation_type': l['relation'], 'context': l.get('context', '')} for l in topic.get('links') or []]}
 
 
-def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='', old_claims=None, flags=None, strict=False):
+def write_checked(cid, sid, topic, source_markdown, existing_markdown, keep, **kw):
+    """write_topic_markdown, then the check that the page still states every fact in `keep` (claims {'n', 'text', 'quote'}); a page that leaves some
+    out is written once more with those facts named. -> (page, the facts it still leaves out)."""
+    md = write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown, **kw)
+    lost = unstated(md, keep) if keep else []
+    if lost:
+        again = write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown, **{**kw, 'flags': None, 'must_state': lost})
+        still = unstated(again, keep)
+        if len(still) < len(lost):
+            md, lost = again, still
+    return md, lost
+
+
+def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='', old_claims=None, flags=None, strict=False, suspect=None, must_state=None):
     """The topic page, written (or amended) from the candidate and the full verified source wiki, with tools to read related topics and other approved
     source wikis of the collection. Output that is not a Markdown page falls back to a plain page built from the candidate. Disagreements the writer
-    reports with flag_conflict are appended to `flags` (a list) when one is given."""
+    reports with flag_conflict are appended to `flags` (a list) when one is given. `suspect`: a statement of the existing page the analyzer thought
+    the new evidence contradicts (the writer, who sees the dates, decides). `must_state`: verified facts a first attempt left out."""
     parts = []
     if existing_markdown:
         parts.append(f'Existing topic page (enrich and amend this — do not drop cited facts unless the new evidence supersedes them):\n\n{existing_markdown}\n\n---')
@@ -314,6 +397,13 @@ def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='',
     if old_claims:
         block = '\n'.join(f"- claim: {c['text']}\n  quote: {c.get('quote') or '(no quote)'}" for c in old_claims)
         parts.append(f'Claims from the previous version of this source that are being replaced (for context on what changed):\n\n{block}\n\n---')
+    if suspect and suspect.get('text'):
+        parts.append('The analysis of this source noted that it may contradict this statement of the existing page:\n\n'
+                     f"> {suspect['text']}\n\n" + (f"Its note: {suspect['reason']}\n\n" if suspect.get('reason') else '')
+                     + 'Decide with "Newer and older evidence": when the dates settle it, write the current statement; call flag_conflict only when they do not.\n\n---')
+    if must_state:
+        parts.append('A first version of this page left out these verified facts. State each of them, unless the new source evidence replaces it:\n\n'
+                     + '\n'.join(f"- {c['text']}" for c in must_state) + '\n\n---')
     added = added_dates(cid, [sid]).get(str(sid), '') if sid else ''
     parts.append(f"Source id: {sid}" + (f" (added {added}, the newest evidence here unless a source above was added later)" if added else '') + f"\n\nTopic candidate JSON:\n{json.dumps(_candidate_json(topic), indent=2, ensure_ascii=False)}\n\nVerified source wiki evidence:\n\n{source_markdown}")
     system = (PROMPTS / 'topic_writer.md').read_text().replace('{{title}}', topic['title']).replace('{{type_template}}', _template(cid, topic.get('topic_type') or ''))
@@ -456,12 +546,13 @@ def flag_text(flags):
     return ' '.join(f"The sources disagree and their dates do not settle it: {f['statements']}" + (f" ({f['reason']})" if f['reason'] else '') for f in flags)[:1000]
 
 
-def hold(cid, tid, markdown, reason, flags, base, source_id=None):
-    """Store a revision as held for review, with the writer's reported disagreement as the reason. -> the version."""
+def hold(cid, tid, markdown, reason, flags, base, source_id=None, lost=()):
+    """Store a revision as held for review, with the writer's reported disagreement (or the verified facts it no longer states) as the reason. -> the version."""
     ver = store_version(cid, tid, markdown, reason, 'held')
+    text = ' '.join(x for x in (flag_text(flags) if flags else '', missing_text(lost) if lost else '') if x)
     with conn() as c:
-        c.execute("INSERT INTO library.topic_conflict (collection_id,topic_id,version,base_version,kind,description,source_id) VALUES (%s,%s,%s,%s,'contradiction',%s,%s)",
-                  (cid, tid, ver, base, flag_text(flags), source_id))
+        c.execute("INSERT INTO library.topic_conflict (collection_id,topic_id,version,base_version,kind,description,source_id) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                  (cid, tid, ver, base, 'contradiction' if flags else 'missing_facts', text[:1000], source_id))
         c.execute('UPDATE library.topic SET needs_revision=false WHERE id=%s', (tid,))
     return ver
 
@@ -500,13 +591,14 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
         target = find(cid, t['existing_slug'], drafts=True) if t['existing_slug'] else None
         target = target or find(cid, t['slug'], drafts=True) or find(cid, t['title'], drafts=True)
         # --- the review gate: a contradiction of the existing page, or a new topic that is probably an existing one
-        conflict = None
+        # The analyzer's suspected contradiction does not hold the page by itself: it does not see the sources' dates. It is passed to the writer,
+        # which does, and which holds the page (flag_conflict) only when the dates do not settle it.
+        conflict, suspect, suspect_n = None, None, None
         if target:
             if t['conflict_claim_text']:
                 with conn() as c:
                     hit = next((r for r in c.execute("SELECT n, text FROM library.claim WHERE topic_id=%s AND status='active'", (target['id'],)).fetchall() if norm(r['text']) == norm(t['conflict_claim_text'])), None)
-                conflict = {'kind': 'contradiction', 'n': hit['n'] if hit else None, 'dup': None,
-                            'text': t['conflict_reason'] or f"New evidence may contradict: \"{t['conflict_claim_text']}\""}
+                suspect, suspect_n = {'text': t['conflict_claim_text'], 'reason': t['conflict_reason']}, (hit['n'] if hit else None)
         else:
             dup, sim = nearest(cid, t['title'], t['aliases'], t['summary'], t['claims'])
             if dup and sim >= threshold:
@@ -526,12 +618,19 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
             for a in [t['title']] + t['aliases']:
                 c.execute('INSERT INTO library.topic_alias (collection_id,topic_id,alias) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING', (cid, tid, a))
             old_claims = active_claims_from_source(c, tid, sid) if existing_md else []
+            keep = kept_claims(c, tid, sid) if existing_md else []                     # what other sources support must still be on the page
         flags = []
-        md = write_topic_markdown(cid, sid, {**t, 'slug': slug, 'topic_type': stored_type}, markdown, existing_md, old_claims=[dict(x) for x in old_claims] or None, flags=flags)
+        known = {norm(x['text']) for x in keep}
+        keep += [{'n': None, 'text': cl['text'], 'quote': cl['quote']} for cl in t['claims'] if norm(cl['text']) not in known]
+        md, lost = write_checked(cid, sid, {**t, 'slug': slug, 'topic_type': stored_type}, markdown, existing_md, keep,
+                                 old_claims=[dict(x) for x in old_claims] or None, flags=flags, suspect=suspect)
         if flags:                                                                      # the writer found a disagreement the dates do not settle: a person decides
             text = flag_text(flags)
-            conflict = {**conflict, 'text': f"{conflict['text']} {text}"} if conflict else {'kind': 'contradiction', 'n': None, 'dup': None, 'text': text}
-            if not held and is_new:
+            conflict = {**conflict, 'text': f"{conflict['text']} {text}"} if conflict else {'kind': 'contradiction', 'n': suspect_n, 'dup': None, 'text': text}
+        if lost:                                                                       # the page would lose verified facts: a person decides
+            conflict = {**conflict, 'text': f"{conflict['text']} {missing_text(lost)}"} if conflict else {'kind': 'missing_facts', 'n': None, 'dup': None, 'text': missing_text(lost)}
+        if conflict and not held:
+            if is_new:
                 with conn() as c:
                     c.execute("UPDATE library.topic SET status='draft' WHERE id=%s", (tid,))
             held = True
@@ -595,10 +694,11 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
                 out = surgical_rewrite(cid, tid, [dict(x) for x in old], sid, flags=flags)
             except Exception:
                 out = None
-            if out and flags:
-                with conn() as c:
-                    base = _published_version(c, tid)
-                hold(cid, tid, out, f'Revised after source {sid} dropped this topic', flags, base)
+            with conn() as c:
+                lost = unstated(out, kept_claims(c, tid, sid)) if out else []
+                base = _published_version(c, tid)
+            if out and (flags or lost):
+                hold(cid, tid, out, f'Revised after source {sid} dropped this topic', flags, base, lost=lost)
             elif out:
                 store_version(cid, tid, out, f'Revised after source {sid} dropped this topic')
                 revised.append(str(tid))
@@ -680,13 +780,20 @@ def approve(cid, conflict_id, user):
                             (sid, tid)).fetchall() if sid else []
         current, rewrite = _approval_plan(c, k)
         row = c.execute('SELECT title, topic_type, summary, slug FROM library.topic WHERE id=%s', (tid,)).fetchone()
+        # a change held because it no longer states some facts: approving it withdraws them (the review listed them)
+        gone = {x['n'] for x in unstated(held['markdown'], kept_claims(c, tid, sid))} if k['kind'] == 'missing_facts' else set()
     markdown = held['markdown']
     if rewrite:                                                                        # the held page was written beside a page that has since changed
         if not (llm.available() and S.trusted(cid).allow_ai):
             raise WriterUnavailable('the page has to be written again with the AI model, and no AI model may be used for this collection')
         _, wiki_md = index.approved_wiki(cid, sid) if sid else (None, None)
         cand = {**row, 'claims': [{'text': p['text'], 'kind': p['kind'], 'quote': p['quote']} for p in pending], 'aliases': [], 'links': []}
-        markdown = write_topic_markdown(cid, sid, cand, wiki_md or markdown, current_markdown(tid), strict=True)
+        with conn() as c:
+            keep = [x for x in kept_claims(c, tid, sid) if x['n'] != k['contradicts_n'] and x['n'] not in gone]   # a contradicted or withdrawn one may go
+        keep += [{'n': p['n'], 'text': p['text'], 'quote': p['quote']} for p in pending]
+        markdown, lost = write_checked(cid, sid, cand, wiki_md or markdown, current_markdown(tid), keep, strict=True)
+        if lost:
+            raise WriterFailed(f'the page written again leaves out verified facts, so nothing was published: {missing_text(lost)}'[:600])
     with conn() as c:
         if c.execute('SELECT status FROM library.topic_conflict WHERE id=%s FOR UPDATE', (conflict_id,)).fetchone()['status'] != 'open':
             raise LookupError('no such open conflict')                                 # decided by someone else while the page was written
@@ -696,6 +803,8 @@ def approve(cid, conflict_id, user):
         c.execute("UPDATE library.claim SET status='active' WHERE id = ANY(%s)", ([p['id'] for p in pending],))
         if k['contradicts_n'] is not None:
             c.execute("UPDATE library.claim SET status='superseded', superseded_at=now() WHERE topic_id=%s AND n=%s", (tid, k['contradicts_n']))
+        if gone:
+            c.execute("UPDATE library.claim SET status='superseded', superseded_at=now() WHERE topic_id=%s AND status='active' AND n = ANY(%s)", (tid, sorted(gone)))
         if sid:                                                                         # the source now counts for this topic
             c.execute('INSERT INTO library.topic_source (collection_id,topic_id,source_id,wiki_version) SELECT %s,%s,%s,max(version) FROM library.wiki_version WHERE source_id=%s '
                       'ON CONFLICT (topic_id, source_id) DO UPDATE SET wiki_version=EXCLUDED.wiki_version', (cid, tid, sid, sid))

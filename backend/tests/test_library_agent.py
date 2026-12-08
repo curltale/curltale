@@ -259,8 +259,12 @@ def test_the_reranker_orders_topics_and_its_score_decides_answerable(client, lib
             m = c.execute("SELECT * FROM library.question_miss WHERE query='what is the weather tomorrow'").fetchone()
         assert m and str(m['collection_id']) == library['a']['id'] and m['caller'] == 'agent:agent-a' and round(m['best_relevance'], 2) == 0.05
         settings.put('LIBRARY_MIN_RELEVANCE', 0, 't')                                                              # 0 turns the check off
+        words_only = mcp_call(client, library['toks']['a'], 'library_context', {'query': 'what is the weather tomorrow'})
+        assert words_only['answerable'] is False and words_only['meta']['words_found'] == [0, 2]   # but none of its words is in the documents: still not covered
+        settings.put('LIBRARY_MIN_WORDS', 0, 't')                                                             # and 0 turns that check off too
         assert mcp_call(client, library['toks']['a'], 'library_context', {'query': 'what is the weather tomorrow'})['answerable'] is True
         settings.reset('LIBRARY_MIN_RELEVANCE', 't')
+        settings.reset('LIBRARY_MIN_WORDS', 't')
         # a failing reranker changes nothing: the order and the pages are as without one
         monkeypatch.setattr(rerank, 'scores', lambda query, docs: None)
         assert [t['topic'] for t in mcp_call(client, library['toks']['a'], 'library_search', {'query': q})['results'][0]['topics']] == [t['topic'] for t in base]
@@ -268,6 +272,7 @@ def test_the_reranker_orders_topics_and_its_score_decides_answerable(client, lib
     finally:
         settings.reset('RERANK_URL', 't')
         settings.reset('LIBRARY_MIN_RELEVANCE', 't')
+        settings.reset('LIBRARY_MIN_WORDS', 't')
     assert rerank.rerank('q', ['a', 'b']) is None and not rerank.available()                                     # no endpoint, and the built-in one is off in tests
 
 

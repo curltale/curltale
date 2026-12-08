@@ -28,7 +28,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 from .. import access, config, embeddings, settings, vectors
 from ..db import J, conn
-from . import bridge, index, rerank, retrieval, scope as S, topics, vocab
+from . import bridge, index, rerank, retrieval, scope as S, topics, vocab, words
 
 CURRENT: ContextVar = ContextVar('library_principal', default=None)       # (Scope, 'agent' | 'alfred')
 NOTE = ('Every result names its collection and says whether it is `public` (may be shared with customers) or `internal` (for your own understanding: do not quote it '
@@ -278,7 +278,8 @@ def library_context(query: Annotated[str, Field(description="The user's question
     cols = [_pick(collection)] if collection else readable()
     k = max(1, min(int(top_n), 10))
     floor = settings.get('LIBRARY_MIN_RELEVANCE') if rerank.available() else 0
-    blocks, total, best_overall, absent_everywhere = [], 0, None, None
+    need = settings.get('LIBRARY_MIN_WORDS')
+    blocks, total, best_overall, absent_everywhere, most_found = [], 0, None, None, None
     for col in cols:
         hits = _topic_hits(col, query, k)
         if not hits:
@@ -288,10 +289,14 @@ def library_context(query: Annotated[str, Field(description="The user's question
         absent_everywhere = absent if absent_everywhere is None else [t for t in absent_everywhere if t in absent]
         if rel is not None:
             best_overall = rel if best_overall is None else max(best_overall, rel)
-        covered = not (floor and rel is not None and rel < floor)                         # no score (reranker off or failed): the pages are returned as before
+        found = words.found_words(col.id, query)                                         # a question about something else shares few words with the collection
+        if found is not None:
+            most_found = found if most_found is None else max(most_found, found)
+        covered = not (floor and rel is not None and rel < floor) and words.about_collection(found, need)     # no relevance score: as before
         if not covered:
             _log_miss(col, query, rel, absent, hits[:3])
-            blocks.append({**_head(col), 'answerable': False, 'best_relevance': round(rel, 3), **({'not_in_documents': absent} if absent else {}),
+            blocks.append({**_head(col), 'answerable': False, **({'best_relevance': round(rel, 3)} if rel is not None else {}), **({'not_in_documents': absent} if absent else {}),
+                           **({'words_found': f'{found[0]} of {found[1]}'} if found is not None else {}),
                            'closest': [{'topic': h['slug'], 'title': h['title'], 'relevance': round(h['relevance'], 3) if h.get('relevance') is not None else None} for h in hits[:3]]})
             continue
         if absent:
@@ -328,6 +333,7 @@ def library_context(query: Annotated[str, Field(description="The user's question
         note += f" The documents never mention: {', '.join(absent)}. Say so rather than assume an answer about {'it' if len(absent) == 1 else 'them'}."
     return {'query': query, 'answerable': answerable, 'confidence': confidence, **({'not_in_documents': absent} if absent else {}), 'results': blocks,
             'meta': {'topics_found': sum(len(b.get('topics', [])) for b in blocks), 'total_tokens': total, 'best_relevance': round(best_overall, 3) if best_overall is not None else None,
+                     'words_found': list(most_found) if most_found is not None else None,
                      'reranker': rerank.model_name()},
             'note': note,
             'next': ('Answer from these pages. Exact quote of a fact: library_topic_claims. A detail no page carries: library_source_search, then library_source. '

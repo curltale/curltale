@@ -30,15 +30,23 @@ def bootstrap():
         threading.Thread(target=lambda: print('embedded', indexer.backfill(pub), 'chunks in the background'), daemon=True).start()
     if embeddings.available():
         threading.Thread(target=lambda: embeddings.embed_query('warm up'), daemon=True).start()      # load the local model now, not on the first question
-    if embeddings.available():
-        def _fill():
-            from .library import pipeline
-            n = pipeline.backfill_embeddings()
-            from .library import topics as library_topics
-            n += library_topics.embed_missing(None, 2000)
-            if n:
-                print('embedded', n, 'library passages in the background', flush=True)
-        threading.Thread(target=_fill, daemon=True).start()               # after a changed vector size or a missing model
+    def _fill():
+        from .library import pipeline, words
+        from .library import topics as library_topics
+        n = words.reindex_all()                                          # word index in each collection's language (once after the upgrade, or a changed default)
+        if n:
+            print('rewrote the word index of', n, 'library passages', flush=True)
+        if not embeddings.available():
+            return
+        total = 0
+        while True:                                                      # vectors missing, or made the old way (without the passage's place): in batches
+            n = pipeline.backfill_embeddings(500) + library_topics.embed_missing(None, 500)
+            total += n
+            if not n:
+                break
+        if total:
+            print('embedded', total, 'library passages in the background', flush=True)
+    threading.Thread(target=_fill, daemon=True).start()                   # after the upgrade, a changed vector size or a missing model
     if config.SERVICE_ROLE == 'all':
         from .library import jobs as library_jobs
         library_jobs.start_workers(settings.get('LIBRARY_WORKERS'))        # documents are processed in the background by threads here, or by separate worker containers

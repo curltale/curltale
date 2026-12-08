@@ -7,16 +7,32 @@
     library.claim.embedding   each claim                              (topics.embed_missing)
     library.topic_link.embedding   each typed relationship with its context   embed_link
 
-Every search here is hybrid: meaning (vectors) and words (full text) combined by reciprocal rank, so an exact code or number is found even when its
-vector is not close, and a paraphrase is found even when no word matches. Every function takes a collection id and filters on it: nothing searches
+Every search here is hybrid: meaning (vectors) and words (BM25 in the collection's language, words.py) combined by reciprocal rank, so an exact code
+or number is found even when its vector is not close, and a paraphrase is found even when no word matches. A passage is embedded with its place in
+front (the page title and the section path: place_text), so a passage that only says "within 30 days" is still about refunds. Every function takes a collection id and filters on it: nothing searches
 across collections. Only what is served is searched: the approved version of a source wiki and the published version of an active topic."""
 import re
 from .. import config, embeddings, settings, vectors
 from ..db import conn
-from . import chunking
+from . import chunking, words
 
 WIKI_CHUNK_TOKENS = 600                       # never more than the embedding model reads whole
 BATCH = 16
+EMBEDDED_AS = 2                               # passages embedded with their place in front (1 or empty: the passage text alone)
+LAYER = {'library.wiki_chunk': 'wiki', 'library.topic_chunk': 'topic', 'library.source_chunk': 'source'}
+
+
+def place_text(title, heading_path, text):
+    """What a passage's vector is made from: the page title and the section path in front of the passage text (not stored with the text)."""
+    path = [h for h in [title or '', *(heading_path or [])] if h and h.strip()]
+    path = [h for i, h in enumerate(path) if i == 0 or h.strip().lower() != path[0].strip().lower()]      # a page's top heading is often its title
+    return (' > '.join(path) + '\n\n' + (text or '')) if path else (text or '')
+
+
+# the title each layer's passages are embedded with (the chunk table aliased x)
+TITLE_SQL = {'library.wiki_chunk': "(SELECT coalesce(nullif(s.title, ''), s.name) FROM library.source s WHERE s.id=x.source_id)",
+             'library.topic_chunk': '(SELECT t.title FROM library.topic t WHERE t.id=x.topic_id)',
+             'library.source_chunk': "(SELECT coalesce(nullif(s.title, ''), s.name) FROM library.source s WHERE s.id=x.source_id)"}
 
 
 def norm(text):
@@ -41,19 +57,27 @@ def _embed_rows(table, rows):
             return done
         with conn() as c:
             for (rid, _), v in zip(batch, vecs):
-                c.execute(f'UPDATE {table} SET embedding=%s::{cast} WHERE id=%s', (embeddings.vec_literal(v), rid))
+                c.execute(f'UPDATE {table} SET embedding=%s::{cast}, embedded_as={EMBEDDED_AS} WHERE id=%s', (embeddings.vec_literal(v), rid))
         done += len(batch)
     return done
+
+
+def insert_values(c, cid, text):
+    """The word columns of a new passage: (tsv, tsv_lang, nwords) SQL and its parameters, in the collection's language."""
+    return words.columns(words.language(c, cid), text)
 
 
 def _store_chunks(table, owner, cid, owner_id, version, markdown):
     parts = chunk_markdown(markdown)
     ids = []
     with conn() as c:
+        title = c.execute(f'SELECT {TITLE_SQL[table]} AS t FROM (SELECT %s::uuid AS {owner}) x', (owner_id,)).fetchone()['t']
         c.execute(f'DELETE FROM {table} WHERE {owner}=%s AND version=%s', (owner_id, version))
         for p in parts:
-            ids.append((c.execute(f'INSERT INTO {table} (collection_id,{owner},version,idx,text,tokens,heading_path) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id',
-                                  (cid, owner_id, version, p['idx'], p['text'], p['tokens'], p['heading_path'])).fetchone()['id'], p['text']))
+            wsql, wpar = insert_values(c, cid, p['text'])
+            ids.append((c.execute(f'INSERT INTO {table} (collection_id,{owner},version,idx,text,tokens,heading_path,tsv,tsv_lang,nwords) VALUES (%s,%s,%s,%s,%s,%s,%s,{wsql}) RETURNING id',
+                                  (cid, owner_id, version, p['idx'], p['text'], p['tokens'], p['heading_path'], *wpar)).fetchone()['id'], place_text(title, p['heading_path'], p['text'])))
+    words.touch(cid, LAYER[table])
     _embed_rows(table, ids)
     return len(parts)
 
@@ -109,20 +133,36 @@ def embed_link(from_topic, to_topic, relation):
         c.execute(f'UPDATE library.topic_link SET embedding=%s::{cast} WHERE from_topic=%s AND to_topic=%s AND relation=%s', (embeddings.vec_literal(v), from_topic, to_topic, relation))
 
 
+# the passages search reads (the current version of a page); older versions are kept for history
+CURRENT_SQL = {'library.topic_chunk': "EXISTS (SELECT 1 FROM library.topic t WHERE t.id=x.topic_id AND t.status='active') AND x.version = (SELECT max(v.version) FROM library.topic_version v WHERE v.topic_id=x.topic_id AND v.status='published')",
+               'library.wiki_chunk': 'x.version = (SELECT max(w.version) FROM library.wiki_version w WHERE w.source_id=x.source_id)',
+               'library.source_chunk': 'true'}
+
+
+def stale_rows(table, limit, current_only=False):
+    """Passages of a layer whose vector is missing or was made the old way (without its place), missing ones first: [(id, text to embed)].
+    current_only: only those search reads, so that after an upgrade search is right long before the history is done."""
+    with conn() as c:
+        rows = c.execute(f'SELECT x.id, x.text, x.heading_path, {TITLE_SQL[table]} AS title FROM {table} x WHERE (x.embedding IS NULL OR x.embedded_as IS DISTINCT FROM {EMBEDDED_AS}) '
+                         f"{('AND ' + CURRENT_SQL[table]) if current_only else ''} ORDER BY (x.embedding IS NULL) DESC, x.id LIMIT %s", (limit,)).fetchall()
+    return [(r['id'], place_text(r['title'], r['heading_path'], r['text'])) for r in rows]
+
+
 def backfill(limit=2000):
     """Vectors still missing (no embedding model at the time, or a changed vector size): wiki chunks, topic chunks, then links. -> how many."""
     if not embeddings.available():
         return 0
     n = 0
-    for table in ('library.wiki_chunk', 'library.topic_chunk'):
-        with conn() as c:
-            rows = c.execute(f'SELECT id, text FROM {table} WHERE embedding IS NULL ORDER BY id LIMIT %s', (limit,)).fetchall()
-        n += _embed_rows(table, [(r['id'], r['text']) for r in rows])
     with conn() as c:
         links = c.execute('SELECT from_topic, to_topic, relation FROM library.topic_link WHERE embedding IS NULL LIMIT %s', (limit,)).fetchall()
     for l in links:
         embed_link(l['from_topic'], l['to_topic'], l['relation'])
         n += 1
+    for current_only in (True, False):                                   # what search reads first, then the older versions
+        for table in ('library.topic_chunk', 'library.wiki_chunk'):
+            n += _embed_rows(table, stale_rows(table, limit, current_only))
+        if n:
+            return n
     return n
 
 
@@ -166,20 +206,22 @@ def absent_terms(cid, query):
         return []
     out = []
     with conn() as c:
+        cfg = words.language(c, cid)
         for t in terms:
             hit = c.execute("SELECT 1 FROM library.topic_chunk x JOIN library.topic tp ON tp.id=x.topic_id AND tp.collection_id=x.collection_id "
-                            "WHERE x.collection_id=%s AND tp.status='active' AND x.tsv @@ phraseto_tsquery('simple', %s) "
+                            "WHERE x.collection_id=%s AND tp.status='active' AND x.tsv @@ phraseto_tsquery(%s::regconfig, %s) "
                             "AND x.version = (SELECT max(v.version) FROM library.topic_version v WHERE v.topic_id=x.topic_id AND v.status='published') "
                             "UNION ALL SELECT 1 FROM library.wiki_chunk w JOIN library.source s ON s.id=w.source_id AND s.collection_id=w.collection_id "
-                            "WHERE w.collection_id=%s AND s.wiki_status='approved' AND w.tsv @@ phraseto_tsquery('simple', %s) LIMIT 1", (cid, t, cid, t)).fetchone()
+                            "WHERE w.collection_id=%s AND s.wiki_status='approved' AND w.tsv @@ phraseto_tsquery(%s::regconfig, %s) LIMIT 1", (cid, cfg, t, cid, cfg, t)).fetchone()
             if not hit:
                 out.append(t)
     return out
 
 
 # ---------------------------------------------------------------- hybrid search
-def _hybrid(c, cols, from_sql, where_sql, params, query, pool):
-    """Run the same selection by meaning and by words; -> (rows by id, scores by id). The chunk table must be aliased `x` in from_sql."""
+def _hybrid(c, cols, from_sql, where_sql, params, query, pool, cid=None, layer=None):
+    """Run the same selection by meaning and by words (BM25 over the layer's statistics); -> (rows by id, scores by id). The chunk table must be
+    aliased `x` in from_sql."""
     score, rows = {}, {}
     lists = []
     if embeddings.available():
@@ -192,10 +234,10 @@ def _hybrid(c, cols, from_sql, where_sql, params, query, pool):
                                                (q, *params, q, pool)).fetchall() if r['sim'] >= floor])
         except RuntimeError:
             pass
-    words = ' or '.join(re.findall(r'\w{2,}', query.lower())[:16])
-    if words:
-        lists.append(c.execute(f"SELECT {cols}, NULL::float AS sim FROM {from_sql} {where_sql} AND x.tsv @@ websearch_to_tsquery('simple', %s) ORDER BY ts_rank(x.tsv, websearch_to_tsquery('simple', %s)) DESC LIMIT %s",
-                               (*params, words, words, pool)).fetchall())
+    ranked = words.bm25(c, cid, layer, from_sql, where_sql, params, query, pool)
+    if ranked:
+        got = {r['id']: r for r in c.execute(f'SELECT {cols}, NULL::float AS sim FROM {from_sql} WHERE x.id = ANY(%s)', ([i for i, _ in ranked],)).fetchall()}
+        lists.append([{**got[i], 'bm25': s} for i, s in ranked if i in got])
     for lst in lists:
         for rank, r in enumerate(lst):
             score[r['id']] = score.get(r['id'], 0) + 1 / (60 + rank)
@@ -213,7 +255,7 @@ def search_topic_chunks(cid, query, pool=50):
     frm = 'library.topic_chunk x JOIN library.topic t ON t.id=x.topic_id AND t.collection_id=x.collection_id'
     where = ("WHERE x.collection_id=%s AND t.status='active' AND x.version = (SELECT max(v.version) FROM library.topic_version v WHERE v.topic_id=x.topic_id AND v.status='published')")
     with conn() as c:
-        rows, score = _hybrid(c, cols, frm, where, (cid,), query, pool)
+        rows, score = _hybrid(c, cols, frm, where, (cid,), query, pool, cid, 'topic')
     return [{**rows[i], 'score': score[i]} for i in sorted(score, key=score.get, reverse=True)]
 
 
@@ -227,7 +269,7 @@ def search_wiki_chunks(cid, query, pool=40, exclude_source=None):
     where = ("WHERE x.collection_id=%s AND s.wiki_status='approved' AND x.version = (SELECT max(w.version) FROM library.wiki_version w WHERE w.source_id=x.source_id)"
              + (' AND x.source_id <> %s' if exclude_source else ''))
     with conn() as c:
-        rows, score = _hybrid(c, cols, frm, where, (cid, *([exclude_source] if exclude_source else [])), query, pool)
+        rows, score = _hybrid(c, cols, frm, where, (cid, *([exclude_source] if exclude_source else [])), query, pool, cid, 'wiki')
     return [{**rows[i], 'score': score[i]} for i in sorted(score, key=score.get, reverse=True)]
 
 

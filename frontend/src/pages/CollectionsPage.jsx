@@ -10,8 +10,10 @@ const LEVEL_HELP = { read: 'search and read', write: 'also ingest, edit and appr
 
 export const UsagePill = ({ usage }) => <span className={'pill ' + USAGE[usage][1]} title={USAGE[usage][2]}>{USAGE[usage][0]}</span>
 
+const LANGUAGES = ['english', 'simple', 'danish', 'dutch', 'finnish', 'french', 'german', 'hungarian', 'italian', 'norwegian', 'portuguese', 'romanian', 'russian', 'spanish', 'swedish', 'turkish']
+
 function CollectionForm({ initial, admin, onSave, onClose }) {
-  const [f, setF] = useState({ name: '', description: '', usage: 'internal', allow_ai: true, agents_may_read: true, manager: '', ...initial }), [err, setErr] = useState('')
+  const [f, setF] = useState({ name: '', description: '', usage: 'internal', allow_ai: true, agents_may_read: true, manager: '', ...initial, language: initial?.language || '' }), [err, setErr] = useState('')
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   return (
     <Modal title={initial ? 'Collection settings' : 'New collection'} onClose={onClose}>
@@ -24,6 +26,9 @@ function CollectionForm({ initial, admin, onSave, onClose }) {
         <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" className="switch" style={{ width: 'auto' }} checked={f.allow_ai} onChange={(e) => setF({ ...f, allow_ai: e.target.checked })} />Documents may be sent to the AI model (to write and check pages, and to read scanned pages)</label>
         <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}><input type="checkbox" className="switch" style={{ width: 'auto' }} checked={f.agents_may_read} onChange={(e) => setF({ ...f, agents_may_read: e.target.checked })} />Agents (Alfred and MCP clients) may read this collection</label>
         <div className="small muted" style={{ marginTop: 4 }}>Turn the first off for documents that must not leave this server: they are still stored, split and searchable, but no model ever sees them.</div></div>
+      <div className="field"><label>Language of the documents</label>
+        <select value={f.language} onChange={set('language')}><option value="">The installation's default (Settings &gt; Library)</option>{LANGUAGES.map((l) => <option key={l} value={l}>{l === 'simple' ? 'Several languages (no stemming)' : l[0].toUpperCase() + l.slice(1)}</option>)}</select>
+        <div className="small muted" style={{ marginTop: 4 }}>For word search: common words are ignored and words are reduced to their stem, so "refunds" finds "refund". Changing it rewrites the word index in the background.</div></div>
       {!initial && admin && <div className="field"><label>First manager (username)</label><input value={f.manager} onChange={set('manager')} placeholder="optional; you can grant later" /></div>}
       {err && <div className="banner bad">{err}</div>}
       <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn" onClick={onClose}>Cancel</button>
@@ -102,7 +107,7 @@ export default function CollectionsPage() {
       </div>
       {cur?.level === 'manage' && <Access col={cur} admin={admin} />}
       {form?.create && <CollectionForm admin={admin} onClose={() => setForm(null)} onSave={async (f) => { await api.post('/api/library/collections', { ...f, manager: f.manager || null }); setForm(null); load() }} />}
-      {form?.edit && <CollectionForm initial={form.edit} onClose={() => setForm(null)} onSave={async (f) => { await api.patch(`/api/library/collections/${form.edit.id}`, { name: f.name, description: f.description, usage: f.usage, allow_ai: f.allow_ai, agents_may_read: f.agents_may_read }); setForm(null); load() }} />}
+      {form?.edit && <CollectionForm initial={form.edit} onClose={() => setForm(null)} onSave={async (f) => { await api.patch(`/api/library/collections/${form.edit.id}`, { name: f.name, description: f.description, usage: f.usage, allow_ai: f.allow_ai, agents_may_read: f.agents_may_read, language: f.language }); setForm(null); load() }} />}
     </>
   )
 }

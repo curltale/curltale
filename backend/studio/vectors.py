@@ -58,12 +58,13 @@ def ensure_library_chunks(c, dim=None):
       heading_path  text[] NOT NULL DEFAULT '{{}}',
       location      text,
       embedding     {sp['type']},
-      tsv           tsvector GENERATED ALWAYS AS (to_tsvector('simple', text)) STORED,
+      tsv           tsvector,
       UNIQUE (source_id, idx),
       FOREIGN KEY (source_id, collection_id) REFERENCES library.source (id, collection_id) ON DELETE CASCADE
     )""")
     c.execute('CREATE INDEX IF NOT EXISTS source_chunk_scope ON library.source_chunk (collection_id, source_id, idx)')
     c.execute('CREATE INDEX IF NOT EXISTS source_chunk_tsv ON library.source_chunk USING gin (tsv)')
+    _word_columns(c, 'library.source_chunk')
     have = c.execute("SELECT format_type(a.atttypid, a.atttypmod) AS t FROM pg_attribute a WHERE a.attrelid='library.source_chunk'::regclass AND a.attname='embedding'").fetchone()['t']
     changed = have != sp['type']
     if changed:
@@ -72,6 +73,18 @@ def ensure_library_chunks(c, dim=None):
     if sp['ops']:
         c.execute(f"CREATE INDEX IF NOT EXISTS source_chunk_embedding ON library.source_chunk USING hnsw (embedding {sp['ops']})")
     return changed
+
+
+def _word_columns(c, table):
+    """A passage's words are written in its collection's language (library/words.py): the word index is a plain column (it was computed in 'simple'
+    by the database before), with the language it was written in and the passage's length; `embedded_as` says how its vector was made (2: with
+    its title and section in front, decision record 0000). Existing rows are rewritten in the background."""
+    gen = c.execute("SELECT attgenerated FROM pg_attribute WHERE attrelid=%s::regclass AND attname='tsv'", (table,)).fetchone()
+    if gen and gen['attgenerated'] == 's':
+        c.execute(f'ALTER TABLE {table} ALTER COLUMN tsv DROP EXPRESSION')
+    c.execute(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS tsv_lang text')
+    c.execute(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS nwords int')
+    c.execute(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS embedded_as smallint')
 
 
 def _chunk_table(c, table, owner_cols, fk, sp):
@@ -86,10 +99,11 @@ def _chunk_table(c, table, owner_cols, fk, sp):
       tokens        int NOT NULL,
       heading_path  text[] NOT NULL DEFAULT '{{}}',
       embedding     {sp['type']},
-      tsv           tsvector GENERATED ALWAYS AS (to_tsvector('simple', text)) STORED,
+      tsv           tsvector,
       {fk}
     )""")
     c.execute(f'CREATE INDEX IF NOT EXISTS {name}_tsv ON {table} USING gin (tsv)')
+    _word_columns(c, table)
     have = c.execute("SELECT format_type(a.atttypid, a.atttypmod) AS t FROM pg_attribute a WHERE a.attrelid=%s::regclass AND a.attname='embedding'", (table,)).fetchone()['t']
     changed = have != sp['type']
     if changed:

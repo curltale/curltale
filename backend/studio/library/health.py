@@ -36,6 +36,15 @@ def run(cid, user=None):
                            "WHERE cl.collection_id=%s AND cl.status='active' AND t.status='active'", (cid,)).fetchall():
             if r['page'] is None or topics.norm(r['quote']) not in topics.norm(r['page']):
                 add('warn', 'quote_missing', f"Statement {r['n']} of '{r['slug']}' quotes '{r['name']}', whose page no longer says it.", topic=r['slug'], source=str(r['sid']))
+        # a verified statement the topic's published page does not state (a rewrite left it out): readers do not see it
+        pages = {}
+        for r in c.execute("SELECT t.id, t.slug, cl.n, cl.text, string_agg(cs.quote, E'\\n') AS quote FROM library.claim cl JOIN library.topic t ON t.id=cl.topic_id "
+                           "LEFT JOIN library.claim_source cs ON cs.claim_id=cl.id WHERE cl.collection_id=%s AND cl.status='active' AND t.status='active' "
+                           "GROUP BY t.id, t.slug, cl.n, cl.text ORDER BY t.slug, cl.n", (cid,)).fetchall():
+            if r['id'] not in pages:
+                pages[r['id']] = topics.current_markdown(r['id'])
+            if pages[r['id']] and topics.unstated(pages[r['id']], [r]):
+                add('warn', 'fact_not_on_page', f"Statement {r['n']} of '{r['slug']}' is verified but its page does not state it: {r['text'][:200]}", topic=r['slug'])
         sp = vectors.spec(config.EMBEDDING_DIM)
         try:
             for r in c.execute(f"SELECT a.slug AS sa, a.title AS ta, b.slug AS sb, b.title AS tb, 1 - (a.embedding <=> b.embedding) AS sim FROM library.topic a JOIN library.topic b ON a.collection_id=b.collection_id AND a.id<b.id "

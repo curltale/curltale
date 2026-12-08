@@ -160,3 +160,22 @@
 - {q: "What does severity SEV4 mean?", kind: none, tags: [near]}
 - {q: "Can I back up Salesforce data?", kind: none, tags: [near]}
 - {q: "What is the API rate limit on Essentials?", kind: none, tags: [near]}
+
+# --- verbose questions (much context, many words the documents do not use) and two-part questions where only one part is answered: the word
+#     check of record 0000 must not refuse them. The answered part's phrase is expected.
+- {q: "Hi, my company signed up for your yearly plan about seven months ago after a long evaluation, our CFO now wants to stop the contract because of budget cuts in our department, how much of the money would we get back?", kind: answer, expect: ["pro rata", "10 percent"], tags: [verbose]}
+- {q: "We are a small accounting firm with three laptops and one file server, and I was wondering, before I talk to my partners about it, how much storage the cheapest plan actually gives us", kind: answer, expect: ["500 GB"], tags: [verbose]}
+- {q: "Our finance colleague was on holiday and I think the last invoice slipped through, I just received a second email reminder today, what happens next and when would you actually cut us off?", kind: answer, expect: ["Day 45", "suspended"], tags: [verbose]}
+- {q: "I'm the new IT manager at a law office and my predecessor left no notes, so I need to know for how long the old backups of our server are kept on the Business subscription we apparently have", kind: answer, expect: ["90 days on Business", "Business | 89 EUR | 2 TB | 90 days"], tags: [verbose]}
+- {q: "Last night around midnight all of our backups suddenly started failing across the entire company and nobody here knows what to do, can we phone someone right now even though it is outside office hours?", kind: answer, expect: ["24 hours a day", "at any time"], tags: [verbose]}
+- {q: "We are moving our whole archive of roughly twelve terabytes of engineering drawings and scanned contracts, and our office internet connection is honestly quite slow, is there some other way to get the first copy to you?", kind: answer, expect: ["seeding drives", "seeding"], tags: [verbose]}
+- {q: "Our purchasing department is asking me to confirm, because they need it for the yearly budget planning meeting next week, whether paying for the full year in advance gets us any kind of discount", kind: answer, expect: ["two months free", "ten months"], tags: [verbose]}
+- {q: "Our auditors are asking for written proof, signed or at least official, that the data of the subsidiary we sold last year has really been removed from your systems, is that something you can provide?", kind: answer, expect: ["deletion certificate"], tags: [verbose]}
+- {q: "I'm travelling to a customer workshop in Paris next month for three nights and my manager told me to check the rules first, how much am I allowed to spend on the hotel each night?", kind: answer, expect: ["220 EUR"], tags: [verbose, internal]}
+- {q: "During the outage on Tuesday morning our operations team kept refreshing the status page for ages, how quickly are customers supposed to be told when something major like that goes down?", kind: answer, expect: ["60 minutes"], tags: [verbose]}
+- {q: "What is the refund window for a new subscription, and do you integrate with SAP?", kind: answer, expect: ["first purchase"], tags: [two_part]}
+- {q: "Which operating systems does the agent support, and is there a discount for charities?", kind: answer, expect: ["Windows Server 2019", "Ubuntu 22.04"], tags: [two_part]}
+- {q: "How much is the reactivation fee after a suspension, and can I pay it in bitcoin?", kind: answer, expect: ["50 EUR"], tags: [two_part]}
+- {q: "What does a P2 priority mean, and do you have an office in Singapore?", kind: answer, expect: ["some devices"], tags: [two_part]}
+- {q: "How much does storage overage cost per GB, and what is your carbon footprint?", kind: answer, expect: ["0.04 EUR"], tags: [two_part]}
+- {q: "Who approves an expense claim above 1,000 EUR, and is there a company gym?", kind: answer, expect: ["approval from Finance", "approved by Finance"], tags: [two_part, internal]}

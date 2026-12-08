@@ -2,11 +2,12 @@
 import hashlib
 import json
 import re
+import threading
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from .. import access, auth, db, llm, ratelimit, settings
-from . import fetch as fetching, jobs, netguard, pipeline, retrieval, scope as S, storage, topics as topics_mod, vocab, health as health_mod, bridge, interview as interview_mod, export as export_mod  # noqa: F401  (pipeline registers the job handlers)
+from . import fetch as fetching, jobs, netguard, pipeline, retrieval, scope as S, storage, topics as topics_mod, vocab, health as health_mod, bridge, interview as interview_mod, export as export_mod, words  # noqa: F401  (pipeline registers the job handlers)
 
 router = APIRouter(prefix='/api/library')
 
@@ -45,6 +46,7 @@ class NewCollection(BaseModel):
     allow_ai: bool = True
     agents_may_read: bool = True
     manager: str | None = None
+    language: str | None = None                  # a text search configuration (english, italian, simple...); empty: the installation's default
 
 
 class CollectionPatch(BaseModel):
@@ -53,6 +55,7 @@ class CollectionPatch(BaseModel):
     usage: str | None = None
     allow_ai: bool | None = None
     agents_may_read: bool | None = None
+    language: str | None = None                  # '' goes back to the installation's default
 
 
 class GrantBody(BaseModel):
@@ -74,6 +77,7 @@ def create_collection(body: NewCollection, u=Depends(auth.admin_user)):
         raise HTTPException(422, 'a name is required')
     if body.usage not in ('public', 'internal'):
         raise HTTPException(422, 'usage must be public or internal')
+    _check_language(body.language)
     with db.conn() as c:
         if body.manager and not c.execute('SELECT 1 FROM app_user WHERE username=%s', (body.manager,)).fetchone():
             raise HTTPException(422, f'no such user: {body.manager}')
@@ -83,7 +87,8 @@ def create_collection(body: NewCollection, u=Depends(auth.admin_user)):
             if not c.execute('SELECT 1 FROM library.collection WHERE slug=%s', (slug,)).fetchone():
                 break
             n += 1
-        r = c.execute('INSERT INTO library.collection (slug,name,description,usage,allow_ai,agents_may_read,created_by) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id', (slug, name, body.description.strip(), body.usage, body.allow_ai, body.agents_may_read, u['username'])).fetchone()
+        r = c.execute('INSERT INTO library.collection (slug,name,description,usage,allow_ai,agents_may_read,created_by,language,indexed_language) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
+                      (slug, name, body.description.strip(), body.usage, body.allow_ai, body.agents_may_read, u['username'], body.language or None, body.language or words.default_language())).fetchone()
         if body.manager:
             c.execute("INSERT INTO library.grant_ (collection_id,username,level,granted_by) VALUES (%s,%s,'manage',%s)", (r['id'], body.manager, u['username']))
     vocab.seed(r['id'])
@@ -91,14 +96,27 @@ def create_collection(body: NewCollection, u=Depends(auth.admin_user)):
     return {'id': str(r['id']), 'slug': slug}
 
 
+def _check_language(v):
+    if v and v not in words.configs():
+        raise HTTPException(422, f"unknown language: {v} (one of {', '.join(words.configs())})")
+
+
 @router.patch('/collections/{ref}')
 def patch_collection(ref: str, body: CollectionPatch, u=Depends(auth.current_user), sc=Depends(scope_of)):
     col = S.open_collection(sc, ref, 'manage')
+    _check_language(body.language)
+    if body.language is not None:                                                     # the word index is rewritten in the new language, in the background
+        with db.conn() as c:
+            before = c.execute('SELECT language FROM library.collection WHERE id=%s', (col.id,)).fetchone()['language']
+            c.execute('UPDATE library.collection SET language=%s WHERE id=%s', (body.language or None, col.id))
+        if (before or '') != body.language:
+            threading.Thread(target=words.reindex, args=(col.id,), daemon=True).start()
+            _audit(u['username'], 'update', col.id, before={'language': before}, after={'language': body.language or None})
     if body.usage is not None and body.usage not in ('public', 'internal'):
         raise HTTPException(422, 'usage must be public or internal')
     if body.name is not None and not body.name.strip():
         raise HTTPException(422, 'a name is required')
-    after = {k: (v.strip() if isinstance(v, str) else v) for k, v in body.model_dump().items() if v is not None}
+    after = {k: (v.strip() if isinstance(v, str) else v) for k, v in body.model_dump().items() if v is not None and k != 'language'}
     if after:
         with db.conn() as c:
             c.execute('UPDATE library.collection SET name=coalesce(%s,name), description=coalesce(%s,description), usage=coalesce(%s,usage), allow_ai=coalesce(%s,allow_ai), agents_may_read=coalesce(%s,agents_may_read) WHERE id=%s', (after.get('name'), after.get('description'), after.get('usage'), after.get('allow_ai'), after.get('agents_may_read'), col.id))

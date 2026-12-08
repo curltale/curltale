@@ -86,7 +86,7 @@ def trusted(cid):
 def visible(scope):
     """Collections shown to the caller: those they hold a grant on, and for an administrator all of them (without access to content)."""
     with conn() as c:
-        rows = c.execute('SELECT id,slug,name,description,usage,allow_ai,agents_may_read,created_at FROM library.collection ORDER BY lower(name)').fetchall()
+        rows = c.execute('SELECT id,slug,name,description,usage,allow_ai,agents_may_read,language,created_at FROM library.collection ORDER BY lower(name)').fetchall()
     out = []
     for r in rows:
         lv = scope.level(str(r['id']))

@@ -64,6 +64,13 @@ Newer and older evidence:
 - Each source comes with the day it was added to the collection (in the task, in
   the list of sources cited on the existing page, and in the results of
   search_source_wikis and get_source_wiki).
+- A source's own dates count too, and before the day it was added: an effective
+  date, a version, a year in its title, or a statement that it replaces an
+  earlier document ("this price list replaces the 2025 list") settles which one
+  is current, even when both were added on the same day.
+- Statements about different cases (another plan, another kind of customer,
+  another payment situation, a rule and its exception) do not disagree: write
+  both, each with its case.
 - When sources disagree about something that changes over time (a version, a
   price, a limit, a date, a deadline, a policy, a procedure), the newest source
   states what is current. Write the current value plainly. Mention an older
@@ -72,7 +79,8 @@ Newer and older evidence:
 - When the dates do not settle it (the sources were added close together, the
   older source is more specific or more authoritative on the point, or it is a
   real disagreement rather than an update), call flag_conflict once per
-  disagreement with both statements and their sources. Then write the page
+  disagreement with both statements and their sources. Never call it to say
+  there is no disagreement. Then write the page
   keeping the statement of the existing page (for a new page, the statement of
   the source in the task), without mentioning the disagreement. A person will
   decide.

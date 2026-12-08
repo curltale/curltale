@@ -2,6 +2,7 @@
 there is no way to search across collections from here."""
 from .. import config, embeddings, settings, vectors
 from ..db import conn
+from . import words
 
 K_MAX = 30
 
@@ -11,7 +12,8 @@ def _rank(rows):
 
 
 def search(col, query, k=8, source_id=None):
-    """Passages of this collection for a question: meaning (vectors) and words (keywords) combined by reciprocal rank. -> list of dicts."""
+    """Passages of this collection for a question: meaning (vectors) and words (BM25 in the collection's language, the same as topic search)
+    combined by reciprocal rank. -> list of dicts."""
     k = max(1, min(int(k), K_MAX))
     query = (query or '').strip()
     if not query:
@@ -33,14 +35,16 @@ def search(col, query, k=8, source_id=None):
                 by_meaning = [r for r in by_meaning if r['sim'] >= floor]
             except RuntimeError:                                                # the embedding service is down: keywords still work
                 by_meaning = []
-        by_words = c.execute(f"SELECT {cols} FROM library.source_chunk c JOIN library.source s ON s.id=c.source_id AND s.collection_id=c.collection_id "
-                             f"WHERE c.collection_id=%s AND c.tsv @@ websearch_to_tsquery('simple', %s){only} ORDER BY ts_rank(c.tsv, websearch_to_tsquery('simple', %s)) DESC LIMIT %s",
-                             (col.id, query, *extra, query, pool)).fetchall()
+        ranked = words.bm25(c, col.id, 'source', 'library.source_chunk x', 'WHERE x.collection_id=%s' + only.replace('c.source_id', 'x.source_id'), (col.id, *extra), query, pool)
+        if ranked:
+            got = {r['id']: r for r in c.execute(f'SELECT {cols} FROM library.source_chunk c JOIN library.source s ON s.id=c.source_id AND s.collection_id=c.collection_id WHERE c.id = ANY(%s)',
+                                                 ([i for i, _ in ranked],)).fetchall()}
+            by_words = [got[i] for i, _ in ranked if i in got]
     score, byid = {}, {}
     for lst in (by_meaning, by_words):
         for rank, r in enumerate(lst):
             score[r['id']] = score.get(r['id'], 0) + 1 / (60 + rank)
-            byid[r['id']] = r
+            byid.setdefault(r['id'], r)                                         # the row found by meaning keeps its similarity
     top = sorted(score, key=score.get, reverse=True)[:k]
     return [{'passage': i, 'source_id': str(byid[i]['source_id']), 'source': byid[i]['source'], 'chunk_index': byid[i]['idx'], 'location': byid[i]['location'], 'section': ' > '.join(byid[i]['heading_path'] or []) or None,
              'text': byid[i]['text'], 'score': round(score[i], 4), 'similarity': round(byid[i]['sim'], 3) if byid[i].get('sim') is not None else None, 'found_by': [n for n, l in (('meaning', by_meaning), ('words', by_words)) if i in _rank(l)]} for i in top]

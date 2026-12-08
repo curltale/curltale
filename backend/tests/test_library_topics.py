@@ -32,6 +32,7 @@ class TopicFake(Fake):
         self.analyses, self.searches, self.writer_inputs, self.writer_tool_results, self.surgical_inputs = list(analyses), [], [], [], []
         self.writer_tools = list(writer_tools)
         self.surgical_preamble, self.surgical_flag, self.writer_flag = '', None, None
+        self.dates_settle = False          # False: the writer confirms a contradiction the analyzer suspected (flag_conflict); True: the dates settle it
 
     def chat_tools(self, messages, tools, run_tool, role='assistant', **kw):
         if role == 'analyzer':
@@ -57,6 +58,10 @@ class TopicFake(Fake):
                 raise RuntimeError('writer down')
             cand = json.loads(user.split('Topic candidate JSON:\n', 1)[1].split('\n\nVerified source wiki evidence:', 1)[0])
             sid = re.search(r'Source id: (\S+)', user).group(1)
+            if 'may contradict this statement' in user and not self.dates_settle:
+                said = user.split('may contradict this statement of the existing page:\n\n> ', 1)[1].split('\n', 1)[0]
+                run_tool('flag_conflict', {'statements': [{'statement': said, 'source_id': 'the existing page'}, {'statement': cand['claims'][0]['claim_text'], 'source_id': sid}],
+                                           'reason': 'the dates do not settle it'})
             old = user.split('Existing topic page (enrich and amend this', 1)[1].split('\n\n', 1)[1].split('\n\n---', 1)[0] if 'Existing topic page' in user else ''
             keep = [l for l in old.splitlines() if l.startswith('- ')]
             facts = [f"- {c['claim_text']} `[source: {sid}]`" for c in cand['claims']]
@@ -359,8 +364,14 @@ def test_the_writer_sees_when_each_source_was_added(client, world, tfake):
     tools = topics.TopicWriterTools(a, two)
     got = json.loads(tools('get_source_wiki', {'source_id': one}))
     assert got['added'] == day[one] and got['markdown']
-    assert json.loads(tools('flag_conflict', {'statements': 'x', 'reason': 'y'}))['ok'] and tools.flags == [{'statements': 'x', 'reason': 'y'}]
-    assert 'error' in json.loads(tools('flag_conflict', {'statements': ''}))
+    two_says = [{'statement': 'Refunds within thirty days', 'source_id': one}, {'statement': 'Refunds within fourteen days', 'source_id': two}]
+    assert json.loads(tools('flag_conflict', {'statements': two_says, 'reason': 'both added the same day'}))['ok']
+    assert tools.flags == [{'statements': f'"Refunds within thirty days" `[source: {one}]` / "Refunds within fourteen days" `[source: {two}]`', 'reason': 'both added the same day'}]
+    for not_one in ('', [], '[]', '[] (Placeholder not used; no conflict identified.)', [{'statement': 'Refunds within thirty days', 'source_id': one}],
+                    [{'statement': 'Refunds within thirty days', 'source_id': one}, {'statement': 'refunds within  thirty days', 'source_id': two}],
+                    'There is no conflict between the sources here at all'):
+        assert 'error' in json.loads(tools('flag_conflict', {'statements': not_one, 'reason': 'y'})), not_one     # an empty or one-sided report is not recorded
+    assert len(tools.flags) == 1
 
 
 def test_a_disagreement_the_writer_cannot_settle_by_date_holds_the_update_for_a_person(client, world, tfake):
@@ -493,3 +504,17 @@ def test_replacing_is_refused_when_it_would_change_nothing_or_is_not_a_file(clie
     assert _replace(client, a, sid, 'refunds.md', DOC + b' more').status_code == 403
     _as(client, 'ann')
     assert client.get(f'/api/library/collections/{a}/sources/{sid}/wiki').json()['source']['kind'] == 'file'
+
+
+def test_a_page_states_a_fact_when_its_numbers_codes_and_most_words_are_there():
+    page = ('# Credit notes\n\nA credit note is issued within 5 business days. Accounts that are suspended get no credit note until the debt is settled.\n'
+            'Reason code RC-03 covers a duplicate charge.')
+    assert topics.stated(page, ['Suspended accounts receive no credit note until the outstanding debt is settled.'])
+    assert topics.stated(page, ['Credit notes are issued within 5 business days.'])
+    assert not topics.stated(page, ['Credit notes are issued within 10 business days.'])                    # a number that is not there
+    assert not topics.stated(page, ['RC-04 covers a duplicate charge.'])                                     # nor a code
+    assert not topics.stated(page.split('Accounts')[0], ['Suspended accounts receive no credit note until the outstanding debt is settled.'])
+    assert topics.stated(page, ['A paraphrase that misses.', 'Accounts that are suspended get no credit note until the debt is settled'])   # its quote counts too
+    lost = topics.unstated(page.split('Accounts')[0], [{'n': 8, 'text': 'Suspended accounts receive no credit note until the outstanding debt is settled.', 'quote': ''}])
+    assert [c['n'] for c in lost] == [8] and topics.missing_text(lost).endswith('(8) Suspended accounts receive no credit note until the outstanding debt is settled.')
+
