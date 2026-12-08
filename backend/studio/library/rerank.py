@@ -11,6 +11,10 @@ from .. import config, settings
 _local = {}
 _lock = threading.Lock()
 
+# the built-in model runs from its int8 file, in the same repository (record 0000: the same ranking as fp32 in about half the time).
+# The Dockerfile bakes it under the same name.
+INT8 = {'jinaai/jina-reranker-v1-turbo-en': 'onnx/model_int8.onnx'}
+
 
 def mode():
     """'remote' (an endpoint is set), 'local' (the built-in model) or None."""
@@ -25,14 +29,23 @@ def available():
 
 def model_name():
     m = mode()
-    return (settings.get('RERANK_MODEL') or 'endpoint') if m == 'remote' else config.RERANK_LOCAL_MODEL if m == 'local' else None
+    local = config.RERANK_LOCAL_MODEL + (' (int8)' if config.RERANK_LOCAL_MODEL in INT8 else '')
+    return (settings.get('RERANK_MODEL') or 'endpoint') if m == 'remote' else local if m == 'local' else None
 
 
 def _encoder():
     with _lock:
         if 'enc' not in _local:
             from fastembed.rerank.cross_encoder import TextCrossEncoder
-            _local['enc'] = TextCrossEncoder(config.RERANK_LOCAL_MODEL, cache_dir=config.MODEL_CACHE)
+            name = config.RERANK_LOCAL_MODEL
+            if name in INT8:
+                from fastembed.common.model_description import ModelSource
+                hf, name = name, name + '-int8'
+                try:
+                    TextCrossEncoder.add_custom_model(model=name, sources=ModelSource(hf=hf), model_file=INT8[hf], size_in_gb=0.04)
+                except ValueError:                                         # registered already in this process
+                    pass
+            _local['enc'] = TextCrossEncoder(name, cache_dir=config.MODEL_CACHE)
         return _local['enc']
 
 
