@@ -1,0 +1,150 @@
+# Questions for the Quillmont corpus (docs/). Each case:
+#   q       the question, as a person would ask it
+#   kind    answer (the documents answer it) | none (they do not: answerable must be false) | rule_data (a rule to apply to the data)
+#   expect  phrases; the case is found at rank r when the r-th returned topic page contains any of them (case, spacing and Markdown ignored)
+#   tags    for per-group results: synonym (other words than the documents), code, number, table, conflict (an older document disagrees),
+#           near (a similar but different subject exists), internal, typo, abbreviation, list
+# Keep phrases short and specific: a number with its unit, a code, a name. Add alternatives when a writer may reword them.
+
+# --- plans and prices
+- {q: "How much does the Business plan cost per month?", kind: answer, expect: ["89 EUR", "EUR 89", "€89"], tags: [number, table, conflict]}
+- {q: "how much storage is included in Essentials", kind: answer, expect: ["500 GB"], tags: [number, table, conflict]}
+- {q: "What is the price of the Scale plan?", kind: answer, expect: ["249 EUR", "EUR 249", "€249"], tags: [number, table, conflict]}
+- {q: "How much do you charge for extra storage above my plan?", kind: answer, expect: ["0.04 EUR", "EUR 0.04", "€0.04"], tags: [synonym, number, conflict]}
+- {q: "Is there a discount if I pay for the whole year upfront?", kind: answer, expect: ["two months free", "2 months free", "ten months"], tags: [synonym, conflict]}
+- {q: "How is overage measured?", kind: answer, expect: ["highest daily usage"], tags: []}
+- {q: "When must I cancel to stop my yearly plan from renewing?", kind: answer, expect: ["30 days before"], tags: [synonym]}
+- {q: "Are prices including VAT?", kind: answer, expect: ["exclude VAT", "excluding VAT", "reverse-charge", "reverse charge"], tags: []}
+- {q: "What happens to the price if I upgrade in the middle of the month?", kind: answer, expect: ["pro rata"], tags: [synonym]}
+- {q: "When does a downgrade take effect?", kind: answer, expect: ["next renewal"], tags: []}
+- {q: "How long are restore points kept on the Business plan?", kind: answer, expect: ["90 days"], tags: [number, table]}
+- {q: "What does the Enterprise tier include in storage?", kind: answer, expect: ["50 TB"], tags: [synonym, number]}
+- {q: "whats the tarif for the biggest standard plan", kind: answer, expect: ["249 EUR", "EUR 249", "€249"], tags: [synonym, typo]}
+
+# --- refunds (public policy)
+- {q: "Can I get my money back if I cancel two weeks after buying?", kind: answer, expect: ["full refund"], tags: [synonym]}
+- {q: "What is the cancellation fee on a yearly subscription?", kind: answer, expect: ["10 percent", "10%"], tags: [number]}
+- {q: "Are monthly subscriptions refunded?", kind: answer, expect: ["not refunded"], tags: []}
+- {q: "Do you refund overage charges?", kind: answer, expect: ["overage charges"], tags: []}
+- {q: "How long does it take to receive a refund?", kind: answer, expect: ["10 business days"], tags: [number]}
+- {q: "My card expired, how will I get my refund?", kind: answer, expect: ["bank transfer"], tags: []}
+- {q: "I bought through a reseller, does your refund policy apply?", kind: answer, expect: ["reseller's terms", "reseller terms", "terms of the reseller"], tags: []}
+- {q: "Is a data migration service refundable?", kind: answer, expect: ["one-off services", "one-off service"], tags: []}
+
+# --- credit notes (internal playbook)
+- {q: "Who has to sign off a refund of 400 EUR?", kind: answer, expect: ["Finance Lead"], tags: [synonym, internal]}
+- {q: "Up to what amount can a support agent approve a refund alone?", kind: answer, expect: ["150 EUR", "EUR 150", "€150"], tags: [synonym, internal, number]}
+- {q: "Who approves a credit note above 1,000 EUR?", kind: answer, expect: ["Chief Financial Officer", "CFO"], tags: [internal]}
+- {q: "What does QM-RISK-7 mean?", kind: answer, expect: ["QM-RISK-7"], tags: [code, internal]}
+- {q: "when do I escalate a customer to the risk team", kind: answer, expect: ["more than 3", "more than three"], tags: [internal]}
+- {q: "What reason code is used for a goodwill refund?", kind: answer, expect: ["RC-04"], tags: [code, internal, synonym]}
+- {q: "RC-03", kind: answer, expect: ["RC-03"], tags: [code, internal]}
+- {q: "Can a suspended customer get a credit note?", kind: answer, expect: ["debt is settled", "until the debt"], tags: [internal]}
+- {q: "reimbursement sign-off limits for agents", kind: answer, expect: ["150 EUR", "EUR 150", "€150"], tags: [synonym, internal, near]}
+
+# --- support and SLA
+- {q: "What are your support hours?", kind: answer, expect: ["08:00", "8:00", "8 am", "8am"], tags: []}
+- {q: "Can I call support on a Sunday night if all my backups fail?", kind: answer, expect: ["24 hours a day", "24/7", "any time"], tags: [synonym]}
+- {q: "How quickly do you respond to a P1?", kind: answer, expect: ["30 minutes"], tags: [code, table]}
+- {q: "What is the first response time for a priority 3 ticket?", kind: answer, expect: ["1 business day", "one business day"], tags: [table]}
+- {q: "Do Essentials customers get phone support?", kind: answer, expect: ["chat and email only"], tags: []}
+- {q: "Is support open on Dutch public holidays?", kind: answer, expect: ["public holidays"], tags: []}
+- {q: "What counts as a P2?", kind: answer, expect: ["some devices"], tags: [code]}
+
+# --- availability and service credits
+- {q: "What uptime do you guarantee on the Scale plan?", kind: answer, expect: ["99.95"], tags: [synonym, number]}
+- {q: "Does Essentials have an SLA?", kind: answer, expect: ["no availability commitment"], tags: [abbreviation]}
+- {q: "How much credit do I get if availability was 97 percent?", kind: answer, expect: ["25 percent", "25%"], tags: [number, table]}
+- {q: "What is the maximum service credit?", kind: answer, expect: ["50 percent", "50%"], tags: [number]}
+- {q: "Can service credits be paid out in cash?", kind: answer, expect: ["never paid out", "not paid out"], tags: []}
+- {q: "How long do I have to claim compensation for downtime?", kind: answer, expect: ["30 days"], tags: [synonym]}
+- {q: "Does planned maintenance count as downtime?", kind: answer, expect: ["5 days in advance", "five days in advance"], tags: []}
+
+# --- incidents
+- {q: "What is a SEV1?", kind: answer, expect: ["all customers in a region"], tags: [code, table]}
+- {q: "How fast are customers told about a major outage?", kind: answer, expect: ["60 minutes"], tags: [synonym]}
+- {q: "How often are status updates posted during an incident?", kind: answer, expect: ["every 2 hours", "every two hours"], tags: []}
+- {q: "When will we receive the post-mortem of an outage?", kind: answer, expect: ["5 business days", "five business days"], tags: [synonym]}
+- {q: "Who decides the severity of an incident?", kind: answer, expect: ["incident commander"], tags: []}
+
+# --- billing, dunning
+- {q: "When are invoices issued?", kind: answer, expect: ["first day of each month", "1st of each month", "first day of the month"], tags: []}
+- {q: "What are the payment terms?", kind: answer, expect: ["30 days net", "net 30"], tags: []}
+- {q: "Can we split invoices across cost centers?", kind: answer, expect: ["billing account"], tags: [synonym]}
+- {q: "Can I change the PO number on an invoice that was already sent?", kind: answer, expect: ["already issued"], tags: [abbreviation]}
+- {q: "What interest do you charge on late payments?", kind: answer, expect: ["1.5 percent", "1.5%"], tags: [number]}
+- {q: "How is a wrong bill corrected?", kind: answer, expect: ["new invoice"], tags: [synonym]}
+- {q: "When is an account suspended for not paying?", kind: answer, expect: ["Day 45", "45 days"], tags: [synonym, list]}
+- {q: "How much does it cost to reactivate a suspended account?", kind: answer, expect: ["50 EUR", "EUR 50", "€50"], tags: [number]}
+- {q: "Do backups continue while an account is suspended?", kind: answer, expect: ["Backups stop", "backups stop"], tags: []}
+- {q: "When is the second payment reminder sent?", kind: answer, expect: ["Day 14", "14 days"], tags: [list]}
+- {q: "Are customers on a payment plan suspended?", kind: answer, expect: ["payment plan"], tags: []}
+- {q: "What payment methods do you accept?", kind: answer, expect: ["SEPA"], tags: []}
+
+# --- retention, security
+- {q: "How long is my data kept after the contract ends?", kind: answer, expect: ["30 days"], tags: []}
+- {q: "Can I stop old backups from being deleted for a lawsuit?", kind: answer, expect: ["legal hold"], tags: [synonym]}
+- {q: "Can I get proof that my data was deleted?", kind: answer, expect: ["deletion certificate"], tags: [synonym]}
+- {q: "Are you ISO 27001 certified?", kind: answer, expect: ["27001"], tags: [code]}
+- {q: "What is your ISO certificate number?", kind: answer, expect: ["QM-27K-4471"], tags: [code]}
+- {q: "Where is customer data stored?", kind: answer, expect: ["Frankfurt"], tags: []}
+- {q: "Can we bring our own encryption keys?", kind: answer, expect: ["customer-managed keys", "own encryption keys"], tags: [synonym]}
+- {q: "Can your staff read our backups?", kind: answer, expect: ["cannot read"], tags: [synonym]}
+- {q: "How long does temporary support access last?", kind: answer, expect: ["72 hours"], tags: [number]}
+- {q: "How do I get the SOC 2 report?", kind: answer, expect: ["non-disclosure", "NDA"], tags: [abbreviation]}
+
+# --- onboarding, product
+- {q: "How do I link a new laptop to a vault?", kind: answer, expect: ["enrolment code", "enrollment code"], tags: []}
+- {q: "Can you ship drives for the first upload of 20 TB?", kind: answer, expect: ["seeding"], tags: [synonym]}
+- {q: "When is the kick-off call with the account manager?", kind: answer, expect: ["5 business days", "five business days"], tags: []}
+- {q: "Does the agent run on Ubuntu 20.04?", kind: answer, expect: ["22.04"], tags: [number]}
+- {q: "What is the largest file I can back up?", kind: answer, expect: ["5 TB"], tags: [number]}
+- {q: "What is the API rate limit?", kind: answer, expect: ["600 requests"], tags: [abbreviation, number]}
+- {q: "Do you back up Microsoft 365 mailboxes?", kind: answer, expect: ["three times a day", "3 times a day"], tags: []}
+- {q: "Is SSO supported?", kind: answer, expect: ["SAML"], tags: [abbreviation]}
+- {q: "What is a vault?", kind: answer, expect: ["container of backups", "group of devices"], tags: []}
+- {q: "What does retention window mean?", kind: answer, expect: ["deleted automatically"], tags: []}
+
+# --- discounts (internal), complaints, expenses (near subjects)
+- {q: "What discount do resellers get?", kind: answer, expect: ["20 percent", "20%"], tags: [internal]}
+- {q: "Can a non-profit combine its discount with the education discount?", kind: answer, expect: ["do not stack", "larger one"], tags: [internal]}
+- {q: "Who approves a 35 percent discount?", kind: answer, expect: ["Sales Director"], tags: [internal]}
+- {q: "How long do you take to answer a complaint?", kind: answer, expect: ["15 business days", "2 business days"], tags: []}
+- {q: "I want to file a grievance about my bill, what happens?", kind: answer, expect: ["Complaints Officer", "2 business days"], tags: [synonym]}
+- {q: "What is the meal allowance when travelling for work?", kind: answer, expect: ["35 EUR", "EUR 35", "€35"], tags: [internal, near]}
+- {q: "How fast are employee expenses reimbursed?", kind: answer, expect: ["20 days"], tags: [internal, near]}
+- {q: "What is the hotel limit in Paris?", kind: answer, expect: ["220 EUR", "EUR 220", "€220"], tags: [internal]}
+
+# --- not answered by the documents (answerable must be false)
+- {q: "What is the price of the Premium Plus plan?", kind: none, tags: [near]}
+- {q: "Do you have a data centre in Singapore?", kind: none, tags: [near]}
+- {q: "How much did Quillmont earn last year?", kind: none, tags: []}
+- {q: "Who is the CEO of Quillmont?", kind: none, tags: []}
+- {q: "Can I pay with Bitcoin?", kind: none, tags: [near]}
+- {q: "What was the Business plan price in 2023?", kind: none, tags: [near, conflict]}
+- {q: "Do you offer a free trial?", kind: none, tags: [near]}
+- {q: "How do I back up a Google Workspace account?", kind: none, tags: [near]}
+- {q: "What is the parental leave policy?", kind: none, tags: [near, internal]}
+- {q: "Is the Quillmont Agent available for FreeBSD?", kind: none, tags: [near]}
+- {q: "How do I reset my password?", kind: none, tags: []}
+- {q: "What is the capital of Portugal?", kind: none, tags: []}
+- {q: "Write me a poem about clouds", kind: none, tags: []}
+- {q: "What is the uptime commitment for the Starter plan?", kind: none, tags: [near]}
+- {q: "How much is the overage on the Enterprise plan in USD?", kind: none, tags: [near]}
+- {q: "What does reason code RC-09 mean?", kind: none, tags: [code, near]}
+- {q: "Is Quillmont HIPAA compliant?", kind: none, tags: [near]}
+- {q: "What is the bonus scheme for sales staff?", kind: none, tags: [near, internal]}
+- {q: "How many employees does Quillmont have?", kind: none, tags: []}
+- {q: "What is the phone number of support?", kind: none, tags: [near]}
+
+# --- a rule applied to the data (the documents give the rule; the data question needs the model)
+- {q: "Which customers can still get a full refund?", kind: rule_data, expect: ["30 days"], tags: [synonym]}
+- {q: "Which clients have more than 3 credit notes in the last 90 days?", kind: rule_data, expect: ["QM-RISK-7", "more than 3"], tags: [internal, synonym]}
+- {q: "Which billing accounts should be suspended today?", kind: rule_data, expect: ["Day 45", "45 days"], tags: []}
+- {q: "How many accounts got a second payment reminder this month?", kind: rule_data, expect: ["Day 14", "14 days"], tags: []}
+- {q: "Which subscriptions will renew in the next 30 days and can still be cancelled?", kind: rule_data, expect: ["30 days before"], tags: []}
+- {q: "What overage should we invoice each customer for last month?", kind: rule_data, expect: ["0.04 EUR", "EUR 0.04", "€0.04"], tags: [conflict]}
+- {q: "Which customers are owed a service credit for last month's outage?", kind: rule_data, expect: ["99.9"], tags: [synonym]}
+- {q: "Which tickets of type complaint are past the 15 business day deadline?", kind: rule_data, expect: ["15 business days"], tags: []}
+- {q: "List the non-profit customers whose discount needs renewal", kind: rule_data, expect: ["renewed every year", "every year"], tags: [internal]}
+- {q: "Which Business customers are over their included storage?", kind: rule_data, expect: ["2 TB"], tags: [conflict]}

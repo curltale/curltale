@@ -6,3 +6,4 @@ frontend/dist/
 __pycache__/
 .env.bak*
 docker-compose.yml
+backend/evals/runs/
