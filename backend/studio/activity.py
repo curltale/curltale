@@ -81,6 +81,8 @@ def purge():
         c.execute("DELETE FROM activity_event WHERE at < now() - make_interval(days => %s)", (settings.get('ACTIVITY_DAYS'),))
         c.execute("DELETE FROM activity_session s WHERE s.last_at < now() - make_interval(days => %s) "
                   "OR (s.started_at < now() - interval '1 hour' AND NOT EXISTS (SELECT 1 FROM activity_event e WHERE e.session_id = s.id))", (settings.get('ACTIVITY_DAYS'),))
+        if c.execute("SELECT to_regclass('library.question_miss') IS NOT NULL AS ok").fetchone()['ok']:
+            c.execute("DELETE FROM library.question_miss WHERE created_at < now() - make_interval(days => %s)", (settings.get('LIBRARY_MISS_DAYS'),))
 
 
 def purge_every(seconds=3600):

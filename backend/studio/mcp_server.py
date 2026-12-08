@@ -62,7 +62,9 @@ Only if `get_access` says data is allowed. Work like an analyst who knows SQL:
 
 ## Document questions
 Call `library_context` with the question. If `answerable` is false, the documents do not cover it: say so and do not answer from your own knowledge
-(first try once more if the question used a company word: `describe` it, or `library_search` with other words). Base the answer on the returned
+(first try once more if the question used a company word: `describe` it, or `library_search` with other words). If `not_in_documents` lists a name or
+code of the question, the documents never mention it: say so instead of assuming (a list of supported systems that does not name it is not a yes, and
+not always a no). With `confidence` low, check the page really states the answer before giving it. Base the answer on the returned
 pages; for the exact quote of a fact use `library_topic_claims`; for a detail a page lacks use `library_source_search` / `library_source`. Never guess
 slugs: use only those the tools returned. If topics conflict, say so first. Results are grouped by collection and never mixed. Every collection is
 `public` (may be shared with customers) or `internal` (for your own understanding: never quote it or refer to it when talking with customers);
@@ -252,7 +254,8 @@ def documents_question(question: str) -> str:
     """Answer a question about what the organisation's documents say (policies, procedures, products, prices)."""
     return (f"Answer from the company documents, using the Curltale tools: {question}\n\n"
             "Call library_context with the question. If answerable is false, say the documents do not cover it (after one retry with describe or "
-            "library_search if the question used a company word); never answer from your own knowledge. Base the answer on the returned topic pages, "
+            "library_search if the question used a company word); never answer from your own knowledge. If not_in_documents names something, say the "
+            "documents do not mention it. Base the answer on the returned topic pages, "
             "use library_topic_claims for exact quotes and library_source for a missing detail. Cite topics by title, say if sources conflict, and "
             "obey each collection's usage tag: never quote an internal collection to a customer.")
 

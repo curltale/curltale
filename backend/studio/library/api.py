@@ -500,6 +500,16 @@ def review_count(sc):
     return sum(review_counts(sc).values())
 
 
+@router.get('/collections/{ref}/misses')
+def collection_misses(ref: str, limit: int = 200, sc=Depends(scope_of)):
+    """Questions agents asked that the documents did not cover, or that named something they never mention, newest first (kept LIBRARY_MISS_DAYS)."""
+    col = S.open_collection(sc, ref, 'write')
+    with db.conn() as c:
+        rows = c.execute('SELECT id, query, best_relevance, absent_terms, closest, caller, created_at FROM library.question_miss WHERE collection_id=%s ORDER BY id DESC LIMIT %s',
+                         (col.id, max(1, min(int(limit), 1000)))).fetchall()
+    return {'collection': col.slug, 'misses': rows}
+
+
 @router.get('/collections/{ref}/inbox')
 def collection_inbox(ref: str, sc=Depends(scope_of)):
     """Everything in this collection that waits for a person. The queue belongs to the collection: everyone who can write in it sees the same items, and the collection's

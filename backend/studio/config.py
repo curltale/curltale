@@ -39,6 +39,7 @@ EMBEDDING_QUERY_PREFIX = env('EMBEDDING_QUERY_PREFIX', 'Represent this sentence 
 DATA_DIR = env('DATA_DIR', '/app/data')                        # the mounted data folder (backups, file databases, Library files)
 SERVICE_ROLE = env('SERVICE_ROLE', 'all')                    # all: web + job workers in one process; api: web only; worker: python -m studio.worker
 MODEL_CACHE = env('MODEL_CACHE', '/app/models')
+RERANK_LOCAL_MODEL = env('RERANK_LOCAL_MODEL', 'jinaai/jina-reranker-v1-turbo-en')   # the built-in reranker, baked into the image (Apache-2.0); empty: none
 # Qwen3.x and similar models 'think' before answering (slow, 20-60 s): off by default, set CHAT_REASONING=true to allow it
 CHAT_REASONING = env('CHAT_REASONING', 'false').lower() in ('1', 'true', 'yes')
 CHAT_MODEL = env('CHAT_MODEL', 'openai/gpt-4.1-mini')

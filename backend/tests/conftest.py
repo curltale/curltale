@@ -17,6 +17,7 @@ os.environ['INITIAL_ADMIN_USERNAME'] = 'admin'                    # the suite's 
 os.environ['INITIAL_ADMIN_PASSWORD'] = 'test-admin-password-12345'
 os.environ.setdefault('EMBEDDING_PROVIDER', 'openrouter')        # no embedding model is downloaded: tests that need vectors fake them
 os.environ.setdefault('EMBEDDING_DIM', '768')
+os.environ['RERANK_LOCAL'] = 'false'                             # no reranker model is loaded: tests that need one fake it
 os.environ['TRUSTED_PROXIES'] = '127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'   # the product default, whatever this server's .env says            # file databases (SQLite, DuckDB) may only live here, as in the app
 
 

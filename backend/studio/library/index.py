@@ -138,6 +138,45 @@ def quote_place(cid, sid, version, quote):
     return None
 
 
+# ---------------------------------------------------------------- names the documents never mention
+_TERM = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-_/+]*[A-Za-z0-9+]|[A-Za-z]")
+
+
+def name_like_terms(query):
+    """The words of a question that name something: codes (letters with digits: RC-09, ISO27001, v0.4), acronyms (HIPAA, USD) and capitalised
+    words after the first word (Oracle, Singapore). Plain words and bare numbers are left out: their absence says little."""
+    out = []
+    for i, m in enumerate(_TERM.finditer(query or '')):
+        t = m.group(0).strip('.-_/')
+        if len(t) < 2 or t.replace('.', '').replace(',', '').isdigit():
+            continue
+        code = any(ch.isdigit() for ch in t) and any(ch.isalpha() for ch in t)
+        acronym = sum(ch.isupper() for ch in t) >= 2 and t.upper() == t
+        named = i > 0 and t[0].isupper()
+        if (code or acronym or named) and t not in out:
+            out.append(t)
+    return out
+
+
+def absent_terms(cid, query):
+    """Name-like words of a question that appear in no current topic page and no approved source page of the collection (each word as a
+    phrase, so RC-09 must appear as RC-09). -> [term], in question order."""
+    terms = name_like_terms(query)
+    if not terms:
+        return []
+    out = []
+    with conn() as c:
+        for t in terms:
+            hit = c.execute("SELECT 1 FROM library.topic_chunk x JOIN library.topic tp ON tp.id=x.topic_id AND tp.collection_id=x.collection_id "
+                            "WHERE x.collection_id=%s AND tp.status='active' AND x.tsv @@ phraseto_tsquery('simple', %s) "
+                            "AND x.version = (SELECT max(v.version) FROM library.topic_version v WHERE v.topic_id=x.topic_id AND v.status='published') "
+                            "UNION ALL SELECT 1 FROM library.wiki_chunk w JOIN library.source s ON s.id=w.source_id AND s.collection_id=w.collection_id "
+                            "WHERE w.collection_id=%s AND s.wiki_status='approved' AND w.tsv @@ phraseto_tsquery('simple', %s) LIMIT 1", (cid, t, cid, t)).fetchone()
+            if not hit:
+                out.append(t)
+    return out
+
+
 # ---------------------------------------------------------------- hybrid search
 def _hybrid(c, cols, from_sql, where_sql, params, query, pool):
     """Run the same selection by meaning and by words; -> (rows by id, scores by id). The chunk table must be aliased `x` in from_sql."""

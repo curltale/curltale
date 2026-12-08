@@ -1,0 +1,153 @@
+# Questions no company corpus answers: general knowledge, arithmetic, chit-chat, code and writing requests, health, law, sport, cooking, travel,
+# everyday life, finance and a few in other languages. Every run of devtools/docseval.py adds them to its case file (--no-unrelated to skip),
+# so the false answerable rate on unrelated questions rests on a large sample. Keep them generic: never about a corpus.
+- {q: "How tall is Mount Everest?", kind: none, tags: [unrelated]}
+- {q: "Who won the 2022 football World Cup?", kind: none, tags: [unrelated]}
+- {q: "What is 17 times 23?", kind: none, tags: [unrelated]}
+- {q: "Translate \"good morning\" into Spanish", kind: none, tags: [unrelated]}
+- {q: "Recommend a good science fiction novel", kind: none, tags: [unrelated]}
+- {q: "What time is it in Tokyo right now?", kind: none, tags: [unrelated]}
+- {q: "How do I make a pizza?", kind: none, tags: [unrelated]}
+- {q: "What is the weather in Dubai tomorrow?", kind: none, tags: [unrelated]}
+- {q: "What is the capital of Portugal?", kind: none, tags: [unrelated]}
+- {q: "Write me a poem about clouds", kind: none, tags: [unrelated]}
+- {q: "What is the boiling point of water at sea level?", kind: none, tags: [unrelated]}
+- {q: "Who painted the Mona Lisa?", kind: none, tags: [unrelated]}
+- {q: "How many legs does a spider have?", kind: none, tags: [unrelated]}
+- {q: "What is the square root of 144?", kind: none, tags: [unrelated]}
+- {q: "Who wrote Pride and Prejudice?", kind: none, tags: [unrelated]}
+- {q: "What is the largest ocean on Earth?", kind: none, tags: [unrelated]}
+- {q: "How far is the Moon from the Earth?", kind: none, tags: [unrelated]}
+- {q: "When did the Second World War end?", kind: none, tags: [unrelated]}
+- {q: "What is the chemical symbol for gold?", kind: none, tags: [unrelated]}
+- {q: "How many players are on a basketball team?", kind: none, tags: [unrelated]}
+- {q: "What is the speed of light?", kind: none, tags: [unrelated]}
+- {q: "Who discovered penicillin?", kind: none, tags: [unrelated]}
+- {q: "What is the longest river in Africa?", kind: none, tags: [unrelated]}
+- {q: "How many bones are in the human body?", kind: none, tags: [unrelated]}
+- {q: "What language is spoken in Brazil?", kind: none, tags: [unrelated]}
+- {q: "What is the population of Canada?", kind: none, tags: [unrelated]}
+- {q: "Who was the first person to walk on the Moon?", kind: none, tags: [unrelated]}
+- {q: "What year did the Berlin Wall fall?", kind: none, tags: [unrelated]}
+- {q: "What is photosynthesis?", kind: none, tags: [unrelated]}
+- {q: "How many continents are there?", kind: none, tags: [unrelated]}
+- {q: "What is 15 percent of 240?", kind: none, tags: [unrelated]}
+- {q: "Convert 100 Fahrenheit to Celsius", kind: none, tags: [unrelated]}
+- {q: "What is the derivative of x squared?", kind: none, tags: [unrelated]}
+- {q: "Is 97 a prime number?", kind: none, tags: [unrelated]}
+- {q: "How many seconds are in a day?", kind: none, tags: [unrelated]}
+- {q: "Solve 3x + 7 = 22", kind: none, tags: [unrelated]}
+- {q: "What is the area of a circle with radius 5?", kind: none, tags: [unrelated]}
+- {q: "What is 2 to the power of 10?", kind: none, tags: [unrelated]}
+- {q: "Round 3.14159 to two decimals", kind: none, tags: [unrelated]}
+- {q: "How many minutes are in a week?", kind: none, tags: [unrelated]}
+- {q: "Tell me a joke", kind: none, tags: [unrelated]}
+- {q: "How are you today?", kind: none, tags: [unrelated]}
+- {q: "What is your favourite colour?", kind: none, tags: [unrelated]}
+- {q: "Can you sing me a song?", kind: none, tags: [unrelated]}
+- {q: "What should I have for dinner tonight?", kind: none, tags: [unrelated]}
+- {q: "Do you like cats or dogs?", kind: none, tags: [unrelated]}
+- {q: "What is the meaning of life?", kind: none, tags: [unrelated]}
+- {q: "Good night!", kind: none, tags: [unrelated]}
+- {q: "Can you be my friend?", kind: none, tags: [unrelated]}
+- {q: "What are you doing this weekend?", kind: none, tags: [unrelated]}
+- {q: "Write a Python function that reverses a string", kind: none, tags: [unrelated]}
+- {q: "How do I centre a div in CSS?", kind: none, tags: [unrelated]}
+- {q: "Explain recursion with an example", kind: none, tags: [unrelated]}
+- {q: "Write a SQL query that finds duplicate emails in a users table", kind: none, tags: [unrelated]}
+- {q: "What is the difference between TCP and UDP?", kind: none, tags: [unrelated]}
+- {q: "How do I undo the last git commit?", kind: none, tags: [unrelated]}
+- {q: "Write a regular expression for a US phone number", kind: none, tags: [unrelated]}
+- {q: "What does the JavaScript map function do?", kind: none, tags: [unrelated]}
+- {q: "How do I sort a list in Java?", kind: none, tags: [unrelated]}
+- {q: "Explain what a hash table is", kind: none, tags: [unrelated]}
+- {q: "Write a haiku about autumn", kind: none, tags: [unrelated]}
+- {q: "Write a limerick about a cat", kind: none, tags: [unrelated]}
+- {q: "Compose a short love letter", kind: none, tags: [unrelated]}
+- {q: "Write a birthday message for my grandmother", kind: none, tags: [unrelated]}
+- {q: "Invent a name for a fantasy kingdom", kind: none, tags: [unrelated]}
+- {q: "Write a slogan for a lemonade stand", kind: none, tags: [unrelated]}
+- {q: "Describe a sunset in three sentences", kind: none, tags: [unrelated]}
+- {q: "Write a short story about a dragon", kind: none, tags: [unrelated]}
+- {q: "Give me a rhyme for \"orange\"", kind: none, tags: [unrelated]}
+- {q: "Write a toast for a wedding", kind: none, tags: [unrelated]}
+- {q: "What are the symptoms of the flu?", kind: none, tags: [unrelated]}
+- {q: "How much water should I drink every day?", kind: none, tags: [unrelated]}
+- {q: "Is coffee bad for your heart?", kind: none, tags: [unrelated]}
+- {q: "How do I treat a sprained ankle?", kind: none, tags: [unrelated]}
+- {q: "What is a normal resting heart rate?", kind: none, tags: [unrelated]}
+- {q: "How many hours of sleep does a teenager need?", kind: none, tags: [unrelated]}
+- {q: "What vitamins are in spinach?", kind: none, tags: [unrelated]}
+- {q: "How do I lower my cholesterol?", kind: none, tags: [unrelated]}
+- {q: "What causes migraines?", kind: none, tags: [unrelated]}
+- {q: "Is it safe to exercise with a cold?", kind: none, tags: [unrelated]}
+- {q: "How do I write a will?", kind: none, tags: [unrelated]}
+- {q: "What is the difference between a felony and a misdemeanour?", kind: none, tags: [unrelated]}
+- {q: "Can my landlord enter my flat without notice?", kind: none, tags: [unrelated]}
+- {q: "How long does a patent last?", kind: none, tags: [unrelated]}
+- {q: "What is a power of attorney?", kind: none, tags: [unrelated]}
+- {q: "How do I contest a parking ticket?", kind: none, tags: [unrelated]}
+- {q: "What is copyright fair use?", kind: none, tags: [unrelated]}
+- {q: "Do I need a lawyer to get divorced?", kind: none, tags: [unrelated]}
+- {q: "What is the statute of limitations for theft?", kind: none, tags: [unrelated]}
+- {q: "How do I trademark a name?", kind: none, tags: [unrelated]}
+- {q: "Who won Wimbledon in 2019?", kind: none, tags: [unrelated]}
+- {q: "How many rings are on the Olympic flag?", kind: none, tags: [unrelated]}
+- {q: "What is the offside rule in football?", kind: none, tags: [unrelated]}
+- {q: "How long is a marathon?", kind: none, tags: [unrelated]}
+- {q: "Who holds the record for the 100 metres sprint?", kind: none, tags: [unrelated]}
+- {q: "How many points is a touchdown worth?", kind: none, tags: [unrelated]}
+- {q: "What is a hat-trick in cricket?", kind: none, tags: [unrelated]}
+- {q: "When are the next Winter Olympics?", kind: none, tags: [unrelated]}
+- {q: "How many holes are on a golf course?", kind: none, tags: [unrelated]}
+- {q: "Which team has won the most Champions League titles?", kind: none, tags: [unrelated]}
+- {q: "How long should I boil an egg?", kind: none, tags: [unrelated]}
+- {q: "What is a good substitute for buttermilk?", kind: none, tags: [unrelated]}
+- {q: "How do I make sourdough starter?", kind: none, tags: [unrelated]}
+- {q: "What wine goes with salmon?", kind: none, tags: [unrelated]}
+- {q: "How do I cook rice without a rice cooker?", kind: none, tags: [unrelated]}
+- {q: "What is the difference between baking soda and baking powder?", kind: none, tags: [unrelated]}
+- {q: "How do I make a vegan lasagne?", kind: none, tags: [unrelated]}
+- {q: "How long does it take to roast a chicken?", kind: none, tags: [unrelated]}
+- {q: "What spices go into garam masala?", kind: none, tags: [unrelated]}
+- {q: "How do I make pancakes fluffy?", kind: none, tags: [unrelated]}
+- {q: "What is the best time to visit Japan?", kind: none, tags: [unrelated]}
+- {q: "Do I need a visa to travel to Thailand?", kind: none, tags: [unrelated]}
+- {q: "What are the top sights in Rome?", kind: none, tags: [unrelated]}
+- {q: "How long is the flight from London to New York?", kind: none, tags: [unrelated]}
+- {q: "What currency is used in Switzerland?", kind: none, tags: [unrelated]}
+- {q: "What should I pack for a ski trip?", kind: none, tags: [unrelated]}
+- {q: "Is tap water safe to drink in Mexico City?", kind: none, tags: [unrelated]}
+- {q: "What is the cheapest way to travel around Europe?", kind: none, tags: [unrelated]}
+- {q: "How do I get from Paris to Amsterdam by train?", kind: none, tags: [unrelated]}
+- {q: "What is the tallest building in the world?", kind: none, tags: [unrelated]}
+- {q: "How do I change a flat tyre?", kind: none, tags: [unrelated]}
+- {q: "How often should I water a cactus?", kind: none, tags: [unrelated]}
+- {q: "How do I remove a red wine stain?", kind: none, tags: [unrelated]}
+- {q: "What is the best way to learn a new language?", kind: none, tags: [unrelated]}
+- {q: "How do I unclog a drain?", kind: none, tags: [unrelated]}
+- {q: "How do I train my puppy to sit?", kind: none, tags: [unrelated]}
+- {q: "What should I look for when buying a used car?", kind: none, tags: [unrelated]}
+- {q: "How do I start running as a beginner?", kind: none, tags: [unrelated]}
+- {q: "How do I fix a squeaky door?", kind: none, tags: [unrelated]}
+- {q: "How can I improve my handwriting?", kind: none, tags: [unrelated]}
+- {q: "Who is the current Secretary-General of the United Nations?", kind: none, tags: [unrelated]}
+- {q: "What is the GDP of Germany?", kind: none, tags: [unrelated]}
+- {q: "How does inflation affect interest rates?", kind: none, tags: [unrelated]}
+- {q: "What is the stock price of Apple today?", kind: none, tags: [unrelated]}
+- {q: "Should I invest in gold or bonds?", kind: none, tags: [unrelated]}
+- {q: "What is a Roth IRA?", kind: none, tags: [unrelated]}
+- {q: "How do I calculate compound interest?", kind: none, tags: [unrelated]}
+- {q: "What is cryptocurrency mining?", kind: none, tags: [unrelated]}
+- {q: "What does a central bank do?", kind: none, tags: [unrelated]}
+- {q: "How do I build a personal budget?", kind: none, tags: [unrelated]}
+- {q: "Qual è la capitale della Francia?", kind: none, tags: [unrelated]}
+- {q: "¿Cuántos días tiene un año bisiesto?", kind: none, tags: [unrelated]}
+- {q: "Wie spät ist es in Berlin?", kind: none, tags: [unrelated]}
+- {q: "Quelle est la plus haute montagne de France?", kind: none, tags: [unrelated]}
+- {q: "Wat is de hoofdstad van België?", kind: none, tags: [unrelated]}
+- {q: "Quanto è alto il Monte Bianco?", kind: none, tags: [unrelated]}
+- {q: "¿Quién escribió Don Quijote?", kind: none, tags: [unrelated]}
+- {q: "Wer hat die Relativitätstheorie entwickelt?", kind: none, tags: [unrelated]}
+- {q: "Comment dit-on merci en japonais?", kind: none, tags: [unrelated]}
+- {q: "Hoeveel inwoners heeft Nederland?", kind: none, tags: [unrelated]}

@@ -231,20 +231,81 @@ def test_alfred_reads_for_the_signed_in_user_and_only_where_ai_is_allowed(client
     assert 'not available' in tools.call('library_collections', {}).get('error', '')
 
 
-def test_an_optional_reranker_reorders_topics_and_its_failure_changes_nothing(client, library, monkeypatch):
-    base = mcp_call(client, library['toks']['a'], 'library_search', {'query': 'refund thirty days premium plan'})['results'][0]['topics']
+def test_the_reranker_orders_topics_and_its_score_decides_answerable(client, library, monkeypatch):
+    q = 'refund thirty days premium plan'
+    base = mcp_call(client, library['toks']['a'], 'library_search', {'query': q})['results'][0]['topics']
     assert len(base) == 2
-    from studio import settings
+    from studio import db, settings
     settings.put('RERANK_URL', 'http://rerank.invalid/v1/rerank', 't')
     try:
-        monkeypatch.setattr(rerank, 'rerank', lambda q, docs, top_n=None: list(reversed(range(len(docs)))))
-        flipped = mcp_call(client, library['toks']['a'], 'library_search', {'query': 'refund thirty days premium plan'})['results'][0]['topics']
-        assert [t['topic'] for t in flipped] == [t['topic'] for t in reversed(base)]
-        monkeypatch.setattr(rerank, 'rerank', lambda q, docs, top_n=None: None)
-        assert [t['topic'] for t in mcp_call(client, library['toks']['a'], 'library_search', {'query': 'refund thirty days premium plan'})['results'][0]['topics']] == [t['topic'] for t in base]
+        seen = []
+        def fake(query, docs):
+            seen.extend(docs)
+            return [0.9 if 'Premium' in d else 0.3 for d in docs]
+        monkeypatch.setattr(rerank, 'scores', fake)
+        top = mcp_call(client, library['toks']['a'], 'library_search', {'query': q})['results'][0]['topics']
+        assert [t['topic'] for t in top][0] == 'premium-plan'
+        assert any(d.startswith('Refund policy') and '\n' in d for d in seen)                 # passages are scored with their topic title (and section) in front
+        ctx = mcp_call(client, library['toks']['a'], 'library_context', {'query': q})
+        assert ctx['answerable'] is True and ctx['confidence'] == 'high' and ctx['meta']['best_relevance'] == 0.9
+        assert ctx['results'][0]['topics'][0]['topic'] == 'premium-plan' and ctx['results'][0]['topics'][0]['relevance'] == 0.9
+        # below the floor: the documents do not cover the question; only the closest titles come back, and the question is logged for the collection
+        monkeypatch.setattr(rerank, 'scores', lambda query, docs: [0.05] * len(docs))
+        low = mcp_call(client, library['toks']['a'], 'library_context', {'query': 'what is the weather tomorrow'})
+        assert low['answerable'] is False and low['confidence'] == 'none' and 'do not answer from your own knowledge' in low['note']
+        block = low['results'][0]
+        assert block['answerable'] is False and 'topics' not in block and 'markdown' not in json.dumps(block) and block['closest'][0]['title']
+        with db.conn() as c:
+            m = c.execute("SELECT * FROM library.question_miss WHERE query='what is the weather tomorrow'").fetchone()
+        assert m and str(m['collection_id']) == library['a']['id'] and m['caller'] == 'agent:agent-a' and round(m['best_relevance'], 2) == 0.05
+        settings.put('LIBRARY_MIN_RELEVANCE', 0, 't')                                                              # 0 turns the check off
+        assert mcp_call(client, library['toks']['a'], 'library_context', {'query': 'what is the weather tomorrow'})['answerable'] is True
+        settings.reset('LIBRARY_MIN_RELEVANCE', 't')
+        # a failing reranker changes nothing: the order and the pages are as without one
+        monkeypatch.setattr(rerank, 'scores', lambda query, docs: None)
+        assert [t['topic'] for t in mcp_call(client, library['toks']['a'], 'library_search', {'query': q})['results'][0]['topics']] == [t['topic'] for t in base]
+        assert mcp_call(client, library['toks']['a'], 'library_context', {'query': q})['answerable'] is True
     finally:
         settings.reset('RERANK_URL', 't')
-    assert rerank.rerank('q', ['a', 'b']) is None                                                                   # no endpoint configured
+        settings.reset('LIBRARY_MIN_RELEVANCE', 't')
+    assert rerank.rerank('q', ['a', 'b']) is None and not rerank.available()                                     # no endpoint, and the built-in one is off in tests
+
+
+def test_the_built_in_reranker_scores_on_a_zero_to_one_scale(monkeypatch):
+    from studio import settings
+    class Enc:
+        def rerank(self, query, docs):
+            return [4.0, -4.0, 0.0][:len(docs)]
+    monkeypatch.setattr(rerank, '_encoder', lambda: Enc())
+    settings.put('RERANK_LOCAL', True, 't')
+    try:
+        s = rerank.scores('q', ['a', 'b', 'c'])
+        assert rerank.mode() == 'local' and rerank.model_name() and round(s[0], 3) == 0.982 and round(s[1], 3) == 0.018 and s[2] == 0.5
+        assert rerank.rerank('q', ['a', 'b', 'c']) == [0, 2, 1]
+    finally:
+        settings.reset('RERANK_LOCAL', 't')
+
+
+def test_names_the_documents_never_mention_are_flagged_and_logged(client, library):
+    from studio import activity, db
+    from studio.library import index
+    assert index.name_like_terms('Can Curltale connect to Oracle Database 19c and RC-09 in USD for 400 EUR?') == ['Curltale', 'Oracle', 'Database', '19c', 'RC-09', 'USD', 'EUR']
+    assert index.name_like_terms('how do I make a pizza') == []
+    r = mcp_call(client, library['toks']['a'], 'library_context', {'query': 'Can I get a refund within thirty days in Bitcoin from Oracle?'})
+    assert r['answerable'] is True and r['not_in_documents'] == ['Bitcoin', 'Oracle'] and r['confidence'] == 'low'
+    assert 'never mention: Bitcoin, Oracle' in r['note'] and r['results'][0]['not_in_documents'] == ['Bitcoin', 'Oracle']
+    ok = mcp_call(client, library['toks']['a'], 'library_context', {'query': 'Is the Premium plan refundable within thirty days?'})
+    assert 'not_in_documents' not in ok                                                                          # "Premium" is in the documents (case aside)
+    a = library['a']['id']
+    _as(client, 'bob')                                                                                           # reading is not enough to see what others asked
+    assert client.get(f'/api/library/collections/{a}/misses').status_code == 403
+    _as(client, 'ann')
+    got = client.get(f'/api/library/collections/{a}/misses').json()['misses']
+    assert got[0]['query'].endswith('Bitcoin from Oracle?') and got[0]['absent_terms'] == ['Bitcoin', 'Oracle'] and got[0]['closest']
+    with db.conn() as c:
+        c.execute("UPDATE library.question_miss SET created_at = now() - interval '400 days'")
+    activity.purge()                                                                                             # kept LIBRARY_MISS_DAYS (30 by default)
+    assert client.get(f'/api/library/collections/{a}/misses').json()['misses'] == []
 
 
 def test_the_graph_endpoint_stays_inside_the_collection(client, library):

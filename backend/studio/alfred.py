@@ -26,7 +26,8 @@ EXTRAS = """
   the topic's `model` list for the entities, then `plan_query` with the question restated with those conditions and ONE `query_data` statement; answer
   with the rule (cite the topic) and the figure (name the definitions used).
 - Company documents (a curated, citation-backed knowledge base of verified topic pages): when a question is about what the documents say (policies, procedures,
-  product facts, offers, prices), call `library_context` with the question first. If `answerable` is false, say the documents do not cover it; never fabricate.
+  product facts, offers, prices), call `library_context` with the question first. If `answerable` is false, say the documents do not cover it; never fabricate. If `not_in_documents`
+  names something from the question, say the documents do not mention it rather than assume.
   Base the answer on the returned topic pages and passages; when they lack a detail, read the claims (`library_topic_claims`), the related topics
   (`library_traverse`, `library_topic`) or the source wiki (`library_source_search`, `library_source`). Never state facts not found in what the tools returned,
   and never guess slugs. If topics conflict, surface the conflict before answering. Name the topics and documents you used as links with the `link` the tool

@@ -3,7 +3,7 @@
 #   kind    answer (the documents answer it) | none (they do not: answerable must be false) | rule_data (a rule to apply to the data)
 #   expect  phrases; the case is found at rank r when the r-th returned topic page contains any of them (case, spacing and Markdown ignored)
 #   tags    for per-group results: synonym (other words than the documents), code, number, table, conflict (an older document disagrees),
-#           near (a similar but different subject exists), internal, typo, abbreviation, list
+#           near (the documents are about the subject, or a similar one, but do not answer; without it a `none` question is unrelated), internal, typo, abbreviation, list
 # Keep phrases short and specific: a number with its unit, a code, a name. Add alternatives when a writer may reword them.
 
 # --- plans and prices
@@ -118,23 +118,21 @@
 # --- not answered by the documents (answerable must be false)
 - {q: "What is the price of the Premium Plus plan?", kind: none, tags: [near]}
 - {q: "Do you have a data centre in Singapore?", kind: none, tags: [near]}
-- {q: "How much did Quillmont earn last year?", kind: none, tags: []}
-- {q: "Who is the CEO of Quillmont?", kind: none, tags: []}
+- {q: "How much did Quillmont earn last year?", kind: none, tags: [near]}
+- {q: "Who is the CEO of Quillmont?", kind: none, tags: [near]}
 - {q: "Can I pay with Bitcoin?", kind: none, tags: [near]}
 - {q: "What was the Business plan price in 2023?", kind: none, tags: [near, conflict]}
 - {q: "Do you offer a free trial?", kind: none, tags: [near]}
 - {q: "How do I back up a Google Workspace account?", kind: none, tags: [near]}
 - {q: "What is the parental leave policy?", kind: none, tags: [near, internal]}
 - {q: "Is the Quillmont Agent available for FreeBSD?", kind: none, tags: [near]}
-- {q: "How do I reset my password?", kind: none, tags: []}
-- {q: "What is the capital of Portugal?", kind: none, tags: []}
-- {q: "Write me a poem about clouds", kind: none, tags: []}
+- {q: "How do I reset my password?", kind: none, tags: [near]}
 - {q: "What is the uptime commitment for the Starter plan?", kind: none, tags: [near]}
 - {q: "How much is the overage on the Enterprise plan in USD?", kind: none, tags: [near]}
 - {q: "What does reason code RC-09 mean?", kind: none, tags: [code, near]}
 - {q: "Is Quillmont HIPAA compliant?", kind: none, tags: [near]}
 - {q: "What is the bonus scheme for sales staff?", kind: none, tags: [near, internal]}
-- {q: "How many employees does Quillmont have?", kind: none, tags: []}
+- {q: "How many employees does Quillmont have?", kind: none, tags: [near]}
 - {q: "What is the phone number of support?", kind: none, tags: [near]}
 
 # --- a rule applied to the data (the documents give the rule; the data question needs the model)
@@ -148,3 +146,17 @@
 - {q: "Which tickets of type complaint are past the 15 business day deadline?", kind: rule_data, expect: ["15 business days"], tags: []}
 - {q: "List the non-profit customers whose discount needs renewal", kind: rule_data, expect: ["renewed every year", "every year"], tags: [internal]}
 - {q: "Which Business customers are over their included storage?", kind: rule_data, expect: ["2 TB"], tags: [conflict]}
+
+# --- close questions (added: the documents are about the subject but do not answer)
+- {q: "What is the price of the Essentials plan in pounds?", kind: none, tags: [near]}
+- {q: "Can I get a refund after 60 days on a monthly plan bought through a reseller in Canada?", kind: none, tags: [near]}
+- {q: "Who is the Finance Lead at Quillmont?", kind: none, tags: [near]}
+- {q: "What is the support email address?", kind: none, tags: [near]}
+- {q: "Do you have a data centre in London?", kind: none, tags: [near]}
+- {q: "Does the Quillmont Agent run on Windows 10?", kind: none, tags: [near]}
+- {q: "What happens on day 60 of a payment plan?", kind: none, tags: [near]}
+- {q: "What is the late fee for invoices in USD?", kind: none, tags: [near]}
+- {q: "How many restore points does the Starter plan keep?", kind: none, tags: [near]}
+- {q: "What does severity SEV4 mean?", kind: none, tags: [near]}
+- {q: "Can I back up Salesforce data?", kind: none, tags: [near]}
+- {q: "What is the API rate limit on Essentials?", kind: none, tags: [near]}

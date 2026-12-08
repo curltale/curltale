@@ -20,6 +20,7 @@ COPY backend/requirements.lock ./
 RUN pip install --require-hashes --no-deps -r requirements.lock
 ENV MODEL_CACHE=/app/models
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-base-en-v1.5', cache_dir='/app/models')"   # the model is baked into the image: no download at runtime
+RUN python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder('jinaai/jina-reranker-v1-turbo-en', cache_dir='/app/models')"   # the built-in reranker (Apache-2.0), baked in too
 COPY backend/studio ./studio
 COPY --from=ui /ui/dist ./frontend/dist
 # no ontology is baked in: a new installation starts empty (upload an Excel file or generate a model from a database). SEED_JSON can point at a starting model.

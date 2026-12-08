@@ -1,23 +1,71 @@
-"""Optional reranking of search candidates by a Cohere-style /rerank endpoint (Settings > Library). Used only for the Library's search for agents."""
+"""Reranking of Library search candidates (decision record 0000, decisions 7 and 10).
+
+Built in and on by default: a small cross-encoder that runs in the app (RERANK_LOCAL_MODEL, baked into the image like the embedding model).
+A Cohere-style /rerank endpoint (RERANK_URL) replaces it when set. Scores are kept, on a 0-1 scale (the built-in model's logit through a sigmoid;
+an endpoint's relevance score as it comes), because they decide whether the documents answer a question at all."""
+import math
+import threading
 import httpx
-from .. import settings
+from .. import config, settings
+
+_local = {}
+_lock = threading.Lock()
+
+
+def mode():
+    """'remote' (an endpoint is set), 'local' (the built-in model) or None."""
+    if settings.get('RERANK_URL'):
+        return 'remote'
+    return 'local' if settings.get('RERANK_LOCAL') and config.RERANK_LOCAL_MODEL else None
 
 
 def available():
-    return bool(settings.get('RERANK_URL'))
+    return mode() is not None
+
+
+def model_name():
+    m = mode()
+    return (settings.get('RERANK_MODEL') or 'endpoint') if m == 'remote' else config.RERANK_LOCAL_MODEL if m == 'local' else None
+
+
+def _encoder():
+    with _lock:
+        if 'enc' not in _local:
+            from fastembed.rerank.cross_encoder import TextCrossEncoder
+            _local['enc'] = TextCrossEncoder(config.RERANK_LOCAL_MODEL, cache_dir=config.MODEL_CACHE)
+        return _local['enc']
+
+
+def _sigmoid(x):
+    return 1 / (1 + math.exp(-max(-60.0, min(60.0, x))))
+
+
+def scores(query, docs):
+    """-> one relevance score (0-1) per doc, or None when no reranker is available or it fails (the caller keeps its own order)."""
+    if not docs or not available():
+        return None
+    try:
+        if mode() == 'local':
+            return [_sigmoid(float(s)) for s in _encoder().rerank(query, docs)]
+        key = settings.get('RERANK_API_KEY')
+        r = httpx.post(settings.get('RERANK_URL'), timeout=20, headers={**({'Authorization': f'Bearer {key}'} if key else {}), 'Content-Type': 'application/json'},
+                       json={'model': settings.get('RERANK_MODEL') or None, 'query': query, 'documents': docs, 'top_n': len(docs)})
+        r.raise_for_status()
+        res = r.json().get('results') or r.json().get('data') or []
+        out = [None] * len(docs)
+        for x in res:
+            out[x['index']] = float(x.get('relevance_score', x.get('score', 0)))
+        return out if all(s is not None for s in out) else None
+    except Exception:
+        return None
 
 
 def rerank(query, docs, top_n=None):
-    """-> indexes of docs, best first. Any failure returns None, and the caller keeps its own order."""
-    if not available() or len(docs) < 2:
+    """-> indexes of docs, best first, or None (the caller keeps its own order)."""
+    if len(docs) < 2:
         return None
-    key = settings.get('RERANK_API_KEY')
-    try:
-        r = httpx.post(settings.get('RERANK_URL'), timeout=20, headers={**({'Authorization': f'Bearer {key}'} if key else {}), 'Content-Type': 'application/json'},
-                       json={'model': settings.get('RERANK_MODEL') or None, 'query': query, 'documents': docs, 'top_n': top_n or len(docs)})
-        r.raise_for_status()
-        res = r.json().get('results') or r.json().get('data') or []
-        order = [x['index'] for x in sorted(res, key=lambda x: -x.get('relevance_score', x.get('score', 0)))]
-        return order if order else None
-    except Exception:
+    s = scores(query, docs)
+    if not s:
         return None
+    order = sorted(range(len(docs)), key=lambda i: -s[i])
+    return order[:top_n] if top_n else order

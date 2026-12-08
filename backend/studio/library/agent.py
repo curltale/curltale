@@ -27,7 +27,7 @@ from contextvars import ContextVar
 from typing import Annotated, Literal
 from pydantic import Field
 from .. import access, config, embeddings, settings, vectors
-from ..db import conn
+from ..db import J, conn
 from . import bridge, index, rerank, retrieval, scope as S, topics, vocab
 
 CURRENT: ContextVar = ContextVar('library_principal', default=None)       # (Scope, 'agent' | 'alfred')
@@ -136,16 +136,30 @@ def _tokens(text):
     return max(1, len(text or '') // 4)
 
 
+RERANK_PASSAGES, RERANK_CHARS = 10, 800               # passages scored per question and characters of each (measured: recall held, under a second on 4 CPU cores)
+
+
+def _passage(h):
+    head = h['title'] + (' > ' + ' > '.join(h['heading_path']) if h.get('heading_path') else '')
+    return f"{head}\n{(h.get('text') or '')[:RERANK_CHARS]}"
+
+
 def _topic_hits(col, query, k):
     """The topics of a collection that answer a question, best first: the topic page chunks found by meaning and words (the matching unit), plus topics
-    whose identity (title, aliases, summary, claims) matches, then an optional reranker. -> [{topic_id, slug, title, topic_type, summary, score, idx, text}]"""
+    whose identity (title, aliases, summary, claims) matches. A reranker then scores the best passages (not one per topic: the passage that answers
+    may not be a topic's first match) and each topic takes its best passage's score as `relevance` (0-1), which decides `answerable`.
+    -> [{topic_id, slug, title, topic_type, summary, score, idx, text, section, sim, relevance}]"""
+    chunks = index.search_topic_chunks(col.id, query, pool=max(k * 10, 50))
     best = {}
-    for h in index.search_topic_chunks(col.id, query, pool=k * 10):
-        if h['topic_id'] not in best:
+    for h in chunks:
+        b = best.get(h['topic_id'])
+        if not b:
             best[h['topic_id']] = {'topic_id': h['topic_id'], 'slug': h['slug'], 'title': h['title'], 'topic_type': h['topic_type'], 'summary': h['summary'], 'score': h['score'], 'idx': h['idx'], 'text': h['text'],
-                                   'section': ' > '.join(h.get('heading_path') or []) or None}
+                                   'section': ' > '.join(h.get('heading_path') or []) or None, 'sim': h.get('sim'), 'relevance': None}
         else:
-            best[h['topic_id']]['score'] += h['score'] * 0.1                                  # more matching chunks: a little more relevant
+            b['score'] += h['score'] * 0.1                                                    # more matching chunks: a little more relevant
+            if h.get('sim') is not None and (b['sim'] is None or h['sim'] > b['sim']):
+                b['sim'] = h['sim']
     for rank, t in enumerate(topics.search(col.id, query, k)):                                 # identity search: catches a topic named like the question
         row = topics.find(col.id, t['slug'])
         if not row:
@@ -153,12 +167,22 @@ def _topic_hits(col, query, k):
         if row['id'] in best:
             best[row['id']]['score'] += 1 / (60 + rank)
         else:
-            best[row['id']] = {'topic_id': row['id'], 'slug': row['slug'], 'title': row['title'], 'topic_type': row['topic_type'], 'summary': row['summary'], 'score': 1 / (60 + rank), 'idx': None, 'text': row['summary'], 'section': None}
-    ranked = sorted(best.values(), key=lambda x: -x['score'])[:max(k * 2, k)]
+            best[row['id']] = {'topic_id': row['id'], 'slug': row['slug'], 'title': row['title'], 'topic_type': row['topic_type'], 'summary': row['summary'], 'score': 1 / (60 + rank), 'idx': None,
+                               'text': row['summary'], 'section': None, 'sim': t.get('similarity'), 'relevance': None}
+    ranked = sorted(best.values(), key=lambda x: -x['score'])
     if ranked and rerank.available():
-        order = rerank.rerank(query, [f"{r['title']}. {r['text']}" for r in ranked])
-        if order:
-            ranked = [ranked[i] for i in order]
+        cand = [{**h, 'title': h['title']} for h in chunks[:RERANK_PASSAGES]]
+        seen = {h['topic_id'] for h in cand}
+        cand += [{'topic_id': r['topic_id'], 'title': r['title'], 'text': r['summary'] or '', 'heading_path': [], 'idx': None} for r in ranked[:k] if r['topic_id'] not in seen]
+        s = rerank.scores(query, [_passage(h) for h in cand])
+        if s:
+            for h, score in zip(cand, s):
+                b = best[h['topic_id']]
+                if b['relevance'] is None or score > b['relevance']:
+                    b['relevance'] = score
+                    if h.get('idx') is not None:                                               # the passage that answers best is the matched section
+                        b['idx'], b['text'], b['section'] = h['idx'], h['text'], ' > '.join(h.get('heading_path') or []) or None
+            ranked = sorted(ranked, key=lambda x: (x['relevance'] is None, -(x['relevance'] or 0), -x['score']))
     return ranked[:k]
 
 
@@ -245,15 +269,33 @@ def library_context(query: Annotated[str, Field(description="The user's question
     offer, eligibility rule or how-to. Pass the question as asked. Searches the topic pages by meaning and words, reranks, and returns for each collection:
     `topics` (the FULL Markdown of each matching topic page, `matched_section` naming where the question matched; pages cite sources as [s1], [s2]...,
     listed once in `sources`), `related` (more topics linked to these, with the typed links), `relationships` (typed links whose meaning matches the
-    question), and `answerable`. If `answerable` is false, the knowledge base does not cover the question: say so, do not answer from your own knowledge.
+    question), `answerable` and `confidence`. If `answerable` is false, the knowledge base does not cover the question (only the `closest` topic titles come
+    back): say so, do not answer from your own knowledge. `not_in_documents` lists names and codes of the question the documents never mention: say the
+    documents do not mention them rather than assume an answer. `confidence` is high, low or none.
     Cite topics by title; the claims behind a page are in library_topic_claims, the documents in library_topic_sources. A topic's `model` list names the
     data entities it concerns: to apply a rule to the data, pass them to plan_query with the rule's conditions.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
     cols = [_pick(collection)] if collection else readable()
     k = max(1, min(int(top_n), 10))
-    blocks, total = [], 0
+    floor = settings.get('LIBRARY_MIN_RELEVANCE') if rerank.available() else 0
+    blocks, total, best_overall, absent_everywhere = [], 0, None, None
     for col in cols:
         hits = _topic_hits(col, query, k)
+        if not hits:
+            continue
+        rel = max((h['relevance'] for h in hits if h.get('relevance') is not None), default=None)
+        absent = index.absent_terms(col.id, query)
+        absent_everywhere = absent if absent_everywhere is None else [t for t in absent_everywhere if t in absent]
+        if rel is not None:
+            best_overall = rel if best_overall is None else max(best_overall, rel)
+        covered = not (floor and rel is not None and rel < floor)                         # no score (reranker off or failed): the pages are returned as before
+        if not covered:
+            _log_miss(col, query, rel, absent, hits[:3])
+            blocks.append({**_head(col), 'answerable': False, 'best_relevance': round(rel, 3), **({'not_in_documents': absent} if absent else {}),
+                           'closest': [{'topic': h['slug'], 'title': h['title'], 'relevance': round(h['relevance'], 3) if h.get('relevance') is not None else None} for h in hits[:3]]})
+            continue
+        if absent:
+            _log_miss(col, query, rel, absent, hits[:3])
         out, legend = [], {'by_id': {}, 'list': []}
         for h in hits:
             ver, md = index.published(col.id, h['topic_id'])
@@ -261,7 +303,8 @@ def library_context(query: Annotated[str, Field(description="The user's question
                 continue
             md = _short_citations(col, md, legend)
             total += _tokens(md)
-            out.append({'topic': h['slug'], 'title': h['title'], 'type': h['topic_type'], 'kind_of': bridge.kinds_of(col.id, [h['topic_id']]).get(h['topic_id'], []), 'summary': h['summary'], 'score': round(h['score'], 4), 'link': _link(col, h['slug']),
+            out.append({'topic': h['slug'], 'title': h['title'], 'type': h['topic_type'], 'kind_of': bridge.kinds_of(col.id, [h['topic_id']]).get(h['topic_id'], []), 'summary': h['summary'], 'score': round(h['score'], 4),
+                        **({'relevance': round(h['relevance'], 3)} if h.get('relevance') is not None else {}), 'link': _link(col, h['slug']),
                         'model': _model_of(col, h['topic_id']), **({'matched_section': h['section']} if h.get('section') else {}), 'markdown': md})
         if not out:
             continue
@@ -275,14 +318,36 @@ def library_context(query: Annotated[str, Field(description="The user's question
             with conn() as c:
                 names = {r['id']: r['slug'] for r in c.execute('SELECT id, slug FROM library.topic WHERE id = ANY(%s)', ([l['from_topic'], l['to_topic']],)).fetchall()}
             rels.append({'from': names.get(l['from_topic']), 'relation': l['relation'], 'to': names.get(l['to_topic']), 'context': l['context']})
-        blocks.append({**_head(col), 'answerable': True, 'topics': out, **({'sources': _legend(col, legend)} if access.shows_sources() else {}), 'related': graph, 'relationships': rels})
-    answerable = bool(blocks)
-    return {'query': query, 'answerable': answerable, 'results': blocks, 'meta': {'topics_found': sum(len(b['topics']) for b in blocks), 'total_tokens': total},
-            'note': NOTE if answerable else 'The knowledge base does not cover this question. Say so; do not answer from your own knowledge.',
+        blocks.append({**_head(col), 'answerable': True, **({'best_relevance': round(rel, 3)} if rel is not None else {}), **({'not_in_documents': absent} if absent else {}),
+                       'topics': out, **({'sources': _legend(col, legend)} if access.shows_sources() else {}), 'related': graph, 'relationships': rels})
+    answerable = any(b['answerable'] for b in blocks)
+    absent = absent_everywhere or []
+    confidence = 'none' if not answerable else 'low' if absent or (best_overall is not None and best_overall < max(floor, CONFIDENT)) else 'high'
+    note = NOTE if answerable else 'The knowledge base does not cover this question. Say so; do not answer from your own knowledge.'
+    if answerable and absent:
+        note += f" The documents never mention: {', '.join(absent)}. Say so rather than assume an answer about {'it' if len(absent) == 1 else 'them'}."
+    return {'query': query, 'answerable': answerable, 'confidence': confidence, **({'not_in_documents': absent} if absent else {}), 'results': blocks,
+            'meta': {'topics_found': sum(len(b.get('topics', [])) for b in blocks), 'total_tokens': total, 'best_relevance': round(best_overall, 3) if best_overall is not None else None,
+                     'reranker': rerank.model_name()},
+            'note': note,
             'next': ('Answer from these pages. Exact quote of a fact: library_topic_claims. A detail no page carries: library_source_search, then library_source. '
                      'Applying a rule to the data: plan_query with the entities in a topic\'s `model` list.') if answerable else
                     ('Before saying the documents do not cover it: if the question uses a company-specific word, describe(word) gives its meaning and other '
-                     'names, then try library_search with those words once.')}
+                     'names, then try library_context with those words once.')}
+
+
+CONFIDENT = 0.5                                       # a best relevance at or above it, with every name of the question in the documents: confidence high
+
+
+def _log_miss(col, query, rel, absent, closest):
+    """A question the documents did not cover, or that names something they never mention (record 0000, decision 9). Kept LIBRARY_MISS_DAYS."""
+    try:
+        sc, who = _principal()
+        with conn() as c:
+            c.execute('INSERT INTO library.question_miss (collection_id, query, best_relevance, absent_terms, closest, caller) VALUES (%s,%s,%s,%s,%s,%s)',
+                      (col.id, query[:2000], rel, absent, J([{'topic': h['slug'], 'title': h['title'], 'relevance': h.get('relevance')} for h in closest]), f'{who}:{sc.name}'))
+    except Exception:                                                                       # the log never breaks an answer
+        pass
 
 
 @_safe

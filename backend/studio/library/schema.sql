@@ -391,3 +391,17 @@ DO $$ BEGIN
     ALTER TABLE library.claim_source ADD CONSTRAINT claim_source_source_id_collection_id_fkey FOREIGN KEY (source_id, collection_id) REFERENCES library.source (id, collection_id) ON DELETE SET NULL (source_id);
   END IF;
 END $$;
+
+-- ============================================================ questions the documents did not cover (record 0000, decision 9)
+-- kept LIBRARY_MISS_DAYS: a question may hold personal details typed by a user
+CREATE TABLE IF NOT EXISTS library.question_miss (
+  id              bigserial PRIMARY KEY,
+  collection_id   uuid NOT NULL REFERENCES library.collection ON DELETE CASCADE,
+  query           text NOT NULL,
+  best_relevance  real,
+  absent_terms    text[] NOT NULL DEFAULT '{}',
+  closest         jsonb NOT NULL DEFAULT '[]',
+  caller          text,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS question_miss_collection ON library.question_miss (collection_id, created_at DESC);
