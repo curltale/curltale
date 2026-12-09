@@ -79,8 +79,9 @@ def _store_chunks(table, owner, cid, owner_id, version, markdown, embed=True):
         c.execute(f'DELETE FROM {table} WHERE {owner}=%s AND version=%s', (owner_id, version))
         for p in parts:
             wsql, wpar = insert_values(c, cid, p['text'])
-            ids.append((c.execute(f'INSERT INTO {table} (collection_id,{owner},version,idx,text,tokens,heading_path,tsv,tsv_lang,nwords) VALUES (%s,%s,%s,%s,%s,%s,%s,{wsql}) RETURNING id',
-                                  (cid, owner_id, version, p['idx'], p['text'], p['tokens'], p['heading_path'], *wpar)).fetchone()['id'], place_text(title, p['heading_path'], p['text'])))
+            ids.append((c.execute(f'INSERT INTO {table} (collection_id,{owner},version,idx,text,tokens,char_start,char_end,heading_path,tsv,tsv_lang,nwords) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,{wsql}) RETURNING id',
+                                  (cid, owner_id, version, p['idx'], p['text'], p['tokens'], p['char_start'], p['char_end'], p['heading_path'], *wpar)).fetchone()['id'],
+                         place_text(title, p['heading_path'], p['text'])))
     words.touch(cid, LAYER[table])
     if embed:
         embed_passages(table, ids)
@@ -212,6 +213,42 @@ def recut(cid):
     with conn() as c:
         c.execute('UPDATE library.collection SET chunked_as=%s WHERE id=%s', (chunking.rule(), cid))
     return n
+
+
+PAGES = {'library.topic_chunk': ('topic_id', 'library.topic_version'), 'library.wiki_chunk': ('source_id', 'library.wiki_version')}
+
+
+def fill_positions():
+    """Passages stored before their place in the page was recorded get it once: each version's page is cut again by the same rule and a passage takes the
+    place of the part with its number and its text (one cut by an older rule keeps none until its collection is cut again). No passage is replaced, so
+    nothing is embedded again. -> how many passages got their place."""
+    n = 0
+    for table, (owner, versions) in PAGES.items():
+        with conn() as c:
+            todo = c.execute(f'SELECT DISTINCT {owner} AS owner, version FROM {table} WHERE char_start IS NULL').fetchall()
+        for t in todo:
+            with conn() as c:
+                page = c.execute(f'SELECT markdown FROM {versions} WHERE {owner}=%s AND version=%s', (t['owner'], t['version'])).fetchone()
+                if not page:
+                    continue
+                parts = {p['idx']: p for p in chunking.chunk(page['markdown'] or '')}
+                for r in c.execute(f'SELECT id, idx, text FROM {table} WHERE {owner}=%s AND version=%s AND char_start IS NULL', (t['owner'], t['version'])).fetchall():
+                    p = parts.get(r['idx'])
+                    if p and p['text'].strip() == (r['text'] or '').strip():
+                        c.execute(f'UPDATE {table} SET char_start=%s, char_end=%s WHERE id=%s', (p['char_start'], p['char_end'], r['id']))
+                        n += 1
+    return n
+
+
+def passage_span(tid, version, idx, around=1):
+    """(start, end) in the topic page of a passage and its neighbours, or None when a position is not recorded (passages cut before it was)."""
+    with conn() as c:
+        rows = c.execute('SELECT idx, char_start, char_end FROM library.topic_chunk WHERE topic_id=%s AND version=%s AND idx BETWEEN %s AND %s ORDER BY idx',
+                         (tid, version, idx - around, idx + around)).fetchall()
+    mine = [r for r in rows if r['idx'] == idx]
+    if not mine or any(r['char_start'] is None for r in rows):
+        return None
+    return rows[0]['char_start'], rows[-1]['char_end']
 
 
 def recut_all():

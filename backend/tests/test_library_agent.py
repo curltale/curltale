@@ -91,16 +91,17 @@ def test_a_token_reaches_only_the_collections_it_was_granted(client, library):
     assert str(forbidden).replace(f'Bravo {MARK_B}', 'X') == str(forbidden)                                                    # and the name is not echoed back
 
 
-def test_context_returns_full_pages_per_collection_never_merged(client, library):
+def test_context_returns_matched_passages_with_outline_per_collection_never_merged(client, library):
     r = mcp_call(client, library['toks']['ab'], 'library_context', {'query': 'refund thirty days'})
     usage_everywhere(r)
     assert r['answerable'] is True and r['meta']['topics_found'] >= 2 and r['meta']['total_tokens'] > 0
     blocks = {b['collection']: b for b in r['results']}
     assert set(blocks) == {f'Alpha {MARK_A}', f'Bravo {MARK_B}'} and blocks[f'Bravo {MARK_B}']['usage'] == 'internal'
     top = blocks[f'Alpha {MARK_A}']['topics'][0]
-    assert top['topic'] == 'refund-policy' and top['markdown'].startswith('# Refund policy') and top['link'].endswith(blocks[f'Alpha {MARK_A}']['collection_id'])   # the FULL page
+    assert top['topic'] == 'refund-policy' and 'markdown' not in top and top['link'].endswith(blocks[f'Alpha {MARK_A}']['collection_id'])   # the matched part, not the page
+    assert 'thirty days' in top['passage'] and top['outline'][0] == 'Refund policy' and top['summary']
     # citations are short references with one legend per collection, and nothing is lost: each reference names a real source of the collection
-    assert '[source:' not in top['markdown'] and '[s1]' in top['markdown'] and 'context_chunks' not in top
+    assert '[source:' not in top['passage'] and '[s1]' in top['passage'] and 'context_chunks' not in top
     legend = blocks[f'Alpha {MARK_A}']['sources']
     assert [x['ref'] for x in legend] == ['s1'] and legend[0]['name'] == 'a.md' and legend[0]['link'] == f"/library/sources/{legend[0]['source_id']}?c={blocks[f'Alpha {MARK_A}']['collection_id']}"
     rel = blocks[f'Alpha {MARK_A}']['related']                                                # linked topics not already returned in full, and every typed link
@@ -109,6 +110,12 @@ def test_context_returns_full_pages_per_collection_never_merged(client, library)
     t = mcp_text(client, library['toks']['ab'], 'library_context', {'query': 'refund thirty days'})
     assert '\n  ' not in t and ', "' not in t and json.loads(t) == json.loads(raw)
     assert not any(MARK_B in json.dumps(b) for n, b in blocks.items() if n.startswith('Alpha'))
+    whole = mcp_call(client, library['toks']['ab'], 'library_context', {'query': 'refund thirty days', 'full_pages': True})
+    wtop = [b for b in whole['results'] if b['collection'] == f'Alpha {MARK_A}'][0]['topics'][0]
+    assert wtop['markdown'].startswith('# Refund policy') and 'passage' not in wtop                                   # whole pages when asked
+    sec = mcp_call(client, library['toks']['a'], 'library_topic', {'collection': f'Alpha {MARK_A}', 'topic': 'refund-policy', 'section': top['outline'][0]})
+    assert sec['section'] == 'Refund policy' and sec['markdown'].startswith('# Refund policy') and sec['outline'] == top['outline']
+    assert 'error' in mcp_call(client, library['toks']['a'], 'library_topic', {'collection': f'Alpha {MARK_A}', 'topic': 'refund-policy', 'section': 'no such heading'})
     scoped = mcp_call(client, library['toks']['ab'], 'library_context', {'query': 'refund', 'collection': f'Bravo {MARK_B}'})
     assert [b['collection'] for b in scoped['results']] == [f'Bravo {MARK_B}']
     from studio import settings
@@ -377,7 +384,7 @@ def test_a_credential_without_sources_gets_the_content_and_no_citation_apparatus
     n = mcp_call(client, normal, 'library_context', {'query': 'refund thirty days'})
     block, nblock = q['results'][0], n['results'][0]
     assert 'sources' not in block and 'sources' in nblock and 'collection_id' not in block and 'collection_id' in nblock
-    md_q, md_n = block['topics'][0]['markdown'], nblock['topics'][0]['markdown']
+    md_q, md_n = block['topics'][0]['passage'], nblock['topics'][0]['passage']
     assert '[s1]' in md_n and '[s' not in md_q and '[source:' not in md_q and md_q.count('thirty days') == md_n.count('thirty days')
     assert 'link' not in set(_everything(q)) and 'link' in set(_everything(n))
     assert ' .' not in md_q and ' ,' not in md_q                                                    # no gap left where a marker stood
@@ -414,3 +421,35 @@ def test_the_sources_switch_is_set_with_the_other_entitlements(client, library):
     assert access.normalize(auth.api_token(library['toks']['a'])['entitlements'])['sources'] is True
     assert access.normalize({})['sources'] is True and access.normalize({'sources': False})['sources'] is False
     assert access.normalize_user({'sources': False})['sources'] is False and access.FULL['sources'] is True
+
+
+def test_the_evidence_is_the_matched_passage_with_its_neighbours_cut_from_the_page_by_their_recorded_place(client, library, monkeypatch):
+    """Passages record where they sit in their page when they are cut; the evidence is cut from the page by that place (passages overlap, so
+    neighbours are never glued). Passages stored before the place was recorded get it once (fill_positions), without being replaced."""
+    from studio import config
+    from studio.library import index
+    monkeypatch.setattr(config, 'EMBEDDING_MAX_TOKENS', 100)
+    col = library['a']['id']
+    md = '# Page\n\n' + '\n\n'.join(f'## Part {i}\n\n' + f'Paragraph {i} ' + 'words ' * 40 for i in range(8))
+    with db.conn() as c:
+        tid = c.execute("INSERT INTO library.topic (collection_id, slug, title, topic_type, summary, status) VALUES (%s,'long-page','Long page','Topic','s','active') RETURNING id", (col,)).fetchone()['id']
+        c.execute("INSERT INTO library.topic_version (topic_id, collection_id, version, markdown, status) VALUES (%s,%s,1,%s,'published')", (tid, col, md))
+    index.index_topic(col, tid, 1, md)
+    with db.conn() as c:
+        rows = c.execute('SELECT id, idx, text, char_start, char_end FROM library.topic_chunk WHERE topic_id=%s AND version=1 ORDER BY idx', (tid,)).fetchall()
+    assert len(rows) > 4 and all(r['char_start'] is not None for r in rows) and ' '.join(rows[3]['text'].split()) == ' '.join(md[rows[3]['char_start']:rows[3]['char_end']].split())
+    w = lambda t: ' '.join(t.split())
+    ev = w(agent._evidence(md, {'idx': 3, 'text': rows[3]['text']}, index.passage_span(tid, 1, 3)))
+    assert ev.startswith(w(rows[2]['text'])[:30]) and ev.endswith(w(rows[4]['text'])[-30:]) and ev.count('## Part 3') == 1        # nothing repeated by the overlap
+    with db.conn() as c:
+        ids = [r['id'] for r in rows]
+        c.execute('UPDATE library.topic_chunk SET char_start=NULL, char_end=NULL WHERE topic_id=%s', (tid,))                  # stored before places were recorded
+    assert index.passage_span(tid, 1, 3) is None and agent._evidence(md, {'idx': 3, 'text': 'stored text'}, None) == 'stored text'
+    assert index.fill_positions() >= len(rows)
+    with db.conn() as c:
+        again = c.execute('SELECT id, char_start, char_end FROM library.topic_chunk WHERE topic_id=%s AND version=1 ORDER BY idx', (tid,)).fetchall()
+    assert [r['id'] for r in again] == ids and [(r['char_start'], r['char_end']) for r in again] == [(r['char_start'], r['char_end']) for r in rows]     # same passages, same places
+    assert agent._evidence(md, {'idx': None, 'text': 'a summary'}, None) == ''
+    title, sec = agent._section('# A\n\nx\n\n## B\n\nb text\n\n### B1\n\nb1\n\n## C\n\nc', 'b')
+    assert title == 'B' and sec == '## B\n\nb text\n\n### B1\n\nb1'
+    assert agent._outline('# A\n\n## B\n\n### B1') == ['A', '  B', '    B1']

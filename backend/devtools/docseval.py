@@ -187,6 +187,18 @@ def sources(http, slug):
 
 
 # ---------------------------------------------------------------- run
+def _strings(x):
+    """Every text value of a tool result, in order (the answer may sit in a passage, a summary or a link's context)."""
+    if isinstance(x, dict):
+        for v in x.values():
+            yield from _strings(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _strings(v)
+    elif isinstance(x, str):
+        yield x
+
+
 def run(a):
     cases_path = pathlib.Path(a.cases)
     cases = yaml.safe_load(cases_path.read_text())
@@ -215,7 +227,9 @@ def run(a):
         slugs = [t['topic'] for b in wide.get('results', []) for t in (b.get('topics') or b.get('closest') or [])]   # below the floor only the closest titles come back
         rank = found_at([page(s) for s in slugs], c.get('expect') or []) if c['kind'] != 'none' else None
         meta = default.get('meta') or {}
-        out.append({'q': q, 'kind': c['kind'], 'tags': c.get('tags') or [], 'expect': c.get('expect') or [], 'rank': rank, 'answerable': bool(default.get('answerable')),
+        said = norm(' '.join(_strings(default)))                                                   # what an agent reads, without the JSON
+        in_response = any(norm(p) in said for p in c.get('expect') or []) if c['kind'] != 'none' else None
+        out.append({'q': q, 'in_response': in_response, 'response_tokens': len(json.dumps(default, separators=(',', ':'))) // 4, 'kind': c['kind'], 'tags': c.get('tags') or [], 'expect': c.get('expect') or [], 'rank': rank, 'answerable': bool(default.get('answerable')),
                     'confidence': default.get('confidence'), 'not_in_documents': default.get('not_in_documents') or [], 'best_relevance': meta.get('best_relevance'), 'words_found': meta.get('words_found'),
                     'tokens': meta.get('total_tokens'), 'ms': round(ms), 'topics': slugs[:5]})
         print(f'  {i}/{len(cases)}', end='\r')
@@ -233,7 +247,7 @@ def run(a):
     sys.exit(1 if fail and a.strict else 0)
 
 
-RATES = ('recall@1', 'recall@5', 'recall@10', 'false_answerable', 'false_answerable_near', 'false_answerable_far', 'false_answerable_unflagged',
+RATES = ('recall@1', 'recall@5', 'recall@10', 'answer_in_response', 'false_answerable', 'false_answerable_near', 'false_answerable_far', 'false_answerable_unflagged',
          'wrongly_unanswerable', 'answerable_flagged', 'confidence_high_on_unanswerable')
 
 
@@ -245,7 +259,9 @@ def counts(out):
     far = [r for r in none if 'near' not in r['tags']]
     within = lambda k: sum(1 for r in ans if r['rank'] and r['rank'] <= k)
     unflagged = lambda r: r['answerable'] and not r.get('not_in_documents')                   # answerable, and nothing named in the question is missing
+    inr = [r for r in ans if r.get('in_response') is not None]                                 # runs before this measure have no value
     return {'recall@1': [within(1), len(ans)], 'recall@5': [within(5), len(ans)], 'recall@10': [within(10), len(ans)],
+            'answer_in_response': [sum(r['in_response'] for r in inr), len(inr)],
             'false_answerable': [sum(r['answerable'] for r in none), len(none)],
             'false_answerable_near': [sum(r['answerable'] for r in near), len(near)],
             'false_answerable_far': [sum(r['answerable'] for r in far), len(far)],
@@ -267,6 +283,8 @@ def metrics(out):
     m['mrr'] = round(sum(1 / r['rank'] for r in ans if r['rank']) / len(ans), 3) if ans else None
     toks = [r['tokens'] for r in out if r['tokens'] is not None]
     m['tokens_median'], m['tokens_p95'] = quantile(toks, .5), quantile(toks, .95)
+    rt = [r['response_tokens'] for r in ans if r.get('response_tokens') and r['answerable']]                 # the whole response an agent reads, answered questions
+    m['response_tokens_median'], m['response_tokens_p95'] = quantile(rt, .5), quantile(rt, .95)
     ms = [r['ms'] for r in out]
     m['ms_median'], m['ms_p95'] = quantile(ms, .5), quantile(ms, .95)
     tags = sorted({t for r in ans for t in r['tags']})
@@ -316,13 +334,13 @@ def report(rec, prev, verbose):
         n = f'  {c[0]:>3}/{c[1]:<3} range {rg[0]}-{rg[1]}' if c and rg else ''
         print(f'  {k:32} {x}{unit}{n}{d}')
     print(f"\n{rec['cases']}  ({m['answerable_questions']} answerable, {m['unanswerable_questions']} not)  label: {rec['label']}  commit: {rec['commit']}")
-    for k in ('recall@1', 'recall@5', 'recall@10'):
+    for k in ('recall@1', 'recall@5', 'recall@10', 'answer_in_response'):
         line(k, '%')
     line('mrr')
     for k in ('false_answerable', 'false_answerable_near', 'false_answerable_far', 'false_answerable_unflagged', 'wrongly_unanswerable', 'answerable_flagged',
               'confidence_high_on_unanswerable'):
         line(k, '%')
-    for k in ('tokens_median', 'tokens_p95', 'ms_median', 'ms_p95'):
+    for k in ('tokens_median', 'tokens_p95', 'response_tokens_median', 'response_tokens_p95', 'ms_median', 'ms_p95'):
         line(k)
     print('  recall@5 by tag:', ', '.join(f'{t} {v[0]}% ({v[1]})' for t, v in m['recall@5_by_tag'].items()))
     print('  recall@5 by kind:', ', '.join(f'{t} {v}%' for t, v in m['recall@5_by_kind'].items()))
@@ -381,7 +399,7 @@ def latest(f):
 def summary(a):
     """Pool the latest run of each case file: counts are added, so the ranges narrow. recall@5 is also judged per corpus (each must meet it)."""
     recs = [latest(f) for f in a.cases]
-    pooled = {k: [sum(r['metrics']['counts'][k][0] for r in recs), sum(r['metrics']['counts'][k][1] for r in recs)] for k in RATES}
+    pooled = {k: [sum(r['metrics']['counts'].get(k, [0, 0])[0] for r in recs), sum(r['metrics']['counts'].get(k, [0, 0])[1] for r in recs)] for k in RATES}
     print('runs pooled:')
     for r in recs:
         c = r['metrics']['counts']['recall@5']

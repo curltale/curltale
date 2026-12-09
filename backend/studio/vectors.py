@@ -103,6 +103,8 @@ def _chunk_table(c, table, owner_cols, fk, sp):
       {fk}
     )""")
     c.execute(f'CREATE INDEX IF NOT EXISTS {name}_tsv ON {table} USING gin (tsv)')
+    c.execute(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS char_start int')              # where the passage sits in its page, written when it is cut
+    c.execute(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS char_end int')
     _word_columns(c, table)
     have = c.execute("SELECT format_type(a.atttypid, a.atttypmod) AS t FROM pg_attribute a WHERE a.attrelid=%s::regclass AND a.attname='embedding'", (table,)).fetchone()['t']
     changed = have != sp['type']

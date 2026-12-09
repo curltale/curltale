@@ -1,8 +1,8 @@
 """What agents (MCP clients, Alfred) may do with the Library: agent retrieval over the knowledge base, collection by collection. All read only.
 
-    library_context        START HERE. Search -> rerank -> full topic pages with the matched passage window -> graph of related topics (+ answerable)
+    library_context        START HERE. Search -> rerank -> each topic's summary, outline and matched passage -> graph of related topics (+ answerable)
     library_search         lightweight topic discovery: slugs, titles, summaries, the best matching chunk
-    library_topic          one full topic page: Markdown, aliases, typed links both ways, its sources, the model entities it is about
+    library_topic          one topic page, whole or one section: Markdown, outline, aliases, typed links both ways, its sources, the model entities it is about
     library_topic_claims   the atomic claims of a topic, each with its exact quote, source and source wiki version
     library_topic_sources  the source documents behind a topic, with the wiki version used
     library_traverse       BFS over typed topic links from one or more topics
@@ -145,6 +145,40 @@ def _passage(h):
     return f"{head}\n{h.get('text') or ''}"
 
 
+HEADING = re.compile(r'^(#{1,6})\s+(.+?)\s*#*\s*$')
+
+
+def _outline(md):
+    """A page's headings, indented by level: what else the page covers, so an agent knows which section to ask for."""
+    out = []
+    for line in (md or '').split('\n'):
+        m = HEADING.match(line)
+        if m:
+            out.append('  ' * (len(m.group(1)) - 1) + m.group(2))
+    return out
+
+
+def _evidence(md, h, span):
+    """The matched passage with its neighbours, as one stretch of the page (passages overlap, so neighbours are cut from the page by their recorded
+    place, not glued); the stored passage alone when no place is recorded. -> text, or '' when the topic matched by its title or summary only."""
+    if h.get('idx') is None or not h.get('text'):
+        return ''
+    return md[span[0]:span[1]].strip() if span else h['text']
+
+
+def _section(md, heading):
+    """One section of a page (with its subsections) by its heading: exact, else the first heading that contains the words. -> (heading, text) or (None, None)."""
+    lines = (md or '').split('\n')
+    heads = [(n, len(m.group(1)), m.group(2)) for n, line in enumerate(lines) if (m := HEADING.match(line))]
+    want = ' '.join((heading or '').lower().split())
+    pick = next((h for h in heads if h[2].lower() == want), None) or next((h for h in heads if want and want in h[2].lower()), None)
+    if not pick:
+        return None, None
+    n, level, title = pick
+    end = next((m for m, lv, _ in heads if m > n and lv <= level), len(lines))
+    return title, '\n'.join(lines[n:end]).strip()
+
+
 def _topic_hits(col, query, k):
     """The topics of a collection that answer a question, best first: the topic page chunks found by meaning and words (the matching unit), plus topics
     whose identity (title, aliases, summary, claims) matches. A reranker then scores the best passages (not one per topic: the passage that answers
@@ -219,6 +253,7 @@ def _legend(col, legend):
 def _graph(col, seeds, depth=1, max_topics=20, relations=None):
     """Multi-seed BFS over typed links, inside the collection. -> {'nodes', 'edges', 'truncated'}"""
     rel = [r.strip() for r in (relations or []) if r and r.strip()]
+    inverse = {r['name']: r['inverse_name'] for r in vocab.get(col.id)['relation_types'] if r.get('inverse_name')}
     with conn() as c:
         rows = c.execute("SELECT id, slug, title, topic_type, summary FROM library.topic WHERE collection_id=%s AND status='active' AND id = ANY(%s)", (col.id, list(seeds))).fetchall()
         nodes = {r['id']: {'topic': r['slug'], 'title': r['title'], 'type': r['topic_type'], 'summary': r['summary'], 'link': _link(col, r['slug']), 'is_seed': True} for r in rows}
@@ -240,7 +275,8 @@ def _graph(col, seeds, depth=1, max_topics=20, relations=None):
                         nodes[x] = {'topic': r['slug'], 'title': r['title'], 'type': r['topic_type'], 'summary': r['summary'], 'link': _link(col, r['slug']), 'is_seed': False}
                         nxt.add(x)
                 key = (l['from_topic'], l['to_topic'], l['relation'])
-                if key not in seen and l['from_topic'] in nodes and l['to_topic'] in nodes:
+                back = (l['to_topic'], l['from_topic'], inverse.get(l['relation']))                  # A depends_on B and B used_by A: one link, shown once
+                if key not in seen and back not in seen and l['from_topic'] in nodes and l['to_topic'] in nodes:
                     seen.add(key)
                     edges.append({'from': nodes[l['from_topic']]['topic'], 'relation': l['relation'], 'to': nodes[l['to_topic']]['topic'], 'context': l['context']})
             frontier = nxt
@@ -264,13 +300,16 @@ def library_collections() -> dict:
 @_safe
 def library_context(query: Annotated[str, Field(description="The user's question, as asked")],
                     collection: Annotated[str | None, Field(description='Limit to one collection (name, slug or id); omit to search all you may read')] = None,
-                    top_n: Annotated[int, Field(description='How many topic pages per collection (full pages: each adds a page of text)', ge=1, le=10)] = 5,
-                    depth: Annotated[int, Field(description='Hops of graph traversal from the found topics', ge=1, le=3)] = 1) -> dict:
+                    top_n: Annotated[int, Field(description='How many topics per collection', ge=1, le=10)] = 5,
+                    depth: Annotated[int, Field(description='Hops of graph traversal from the found topics', ge=1, le=3)] = 1,
+                    full_pages: Annotated[bool, Field(description='Return each topic page whole instead of the matched passages (much longer)')] = False) -> dict:
     """START HERE for any question the company documents may answer: what the organisation says about a policy, procedure, product, plan, price,
-    offer, eligibility rule or how-to. Pass the question as asked. Searches the topic pages by meaning and words, reranks, and returns for each collection:
-    `topics` (the FULL Markdown of each matching topic page, `matched_section` naming where the question matched; pages cite sources as [s1], [s2]...,
-    listed once in `sources`), `related` (more topics linked to these, with the typed links), `relationships` (typed links whose meaning matches the
-    question), `answerable` and `confidence`. If `answerable` is false, the knowledge base does not cover the question (only the `closest` topic titles come
+    offer, eligibility rule or how-to. Pass the question as asked. Searches the topic pages by meaning and words, reranks, and returns for each collection
+    a map of what the documents know and the evidence for the question: `topics` (each matching topic page with its summary, its `outline` of headings,
+    `matched_section` and `passage`: the part of the page the question matched, with the text just before and after; pages cite sources as [s1],
+    [s2]..., listed once in `sources`), `related` (more topics linked to these, with the typed links and why they are linked), `relationships` (typed
+    links whose meaning matches the question), `answerable` and `confidence`. When the passage does not settle the question, read more of the page
+    with library_topic: one section by its heading from `outline` (section=...), or the whole page. If `answerable` is false, the knowledge base does not cover the question (only the `closest` topic titles come
     back): say so, do not answer from your own knowledge. `not_in_documents` lists names and codes of the question the documents never mention: say the
     documents do not mention them rather than assume an answer. `confidence` is high, low or none. `answerable` true is a hint, not a verdict: the pages
     are about the question, but may not state its answer (a list of supported systems is about "do you support X?" without naming X); check that a
@@ -309,11 +348,15 @@ def library_context(query: Annotated[str, Field(description="The user's question
             ver, md = index.published(col.id, h['topic_id'])
             if not md:
                 continue
-            md = _short_citations(col, md, legend)
-            total += _tokens(md)
+            if full_pages:
+                body = {'markdown': _short_citations(col, md, legend)}
+            else:
+                ev = _evidence(md, h, index.passage_span(h['topic_id'], ver, h['idx']) if h.get('idx') is not None else None)
+                body = {'outline': _outline(md), **({'passage': _short_citations(col, ev, legend)} if ev else {})}
+            total += _tokens(body.get('markdown') or body.get('passage') or '')
             out.append({'topic': h['slug'], 'title': h['title'], 'type': h['topic_type'], 'kind_of': bridge.kinds_of(col.id, [h['topic_id']]).get(h['topic_id'], []), 'summary': h['summary'], 'score': round(h['score'], 4),
                         **({'relevance': round(h['relevance'], 3)} if h.get('relevance') is not None else {}), 'link': _link(col, h['slug']),
-                        'model': _model_of(col, h['topic_id']), **({'matched_section': h['section']} if h.get('section') else {}), 'markdown': md})
+                        'model': _model_of(col, h['topic_id']), **({'matched_section': h['section']} if h.get('section') else {}), **body})
         if not out:
             continue
         ids = [topics.find(col.id, t['topic'])['id'] for t in out]
@@ -340,7 +383,7 @@ def library_context(query: Annotated[str, Field(description="The user's question
                      'reranker': rerank.model_name()},
             'note': note,
             'next': ('These pages are about the question; check that one states the answer before giving it, and if none does, say the documents do not '
-                     'state it. Exact quote of a fact: library_topic_claims. A detail no page carries: library_source_search, then library_source. '
+                     'state it. More of a page: library_topic with one heading of its `outline` as section, or the whole page. Exact quote of a fact: library_topic_claims. A detail no page carries: library_source_search, then library_source. '
                      'Applying a rule to the data: plan_query with the entities in a topic\'s `model` list.') if answerable else
                     ('Before saying the documents do not cover it: if the question uses a company-specific word, describe(word) gives its meaning and other '
                      'names, then try library_context with those words once.')}
@@ -378,7 +421,7 @@ def library_search(query: Annotated[str, Field(description='What you want to fin
                                                      'score': round(h['score'], 4), 'link': _link(col, h['slug']), 'model': _model_of(col, h['topic_id']),
                                                      'top_chunk': {'chunk_index': h['idx'], 'text': h['text']}} for h in hits]})
     return {'query': query, 'results': blocks, 'note': NOTE if blocks else 'Nothing in the collections you may read matches. Say so; do not guess.',
-            'next': 'Read a topic with library_topic, or ask library_context with the question to get the full pages at once.' if blocks else 'Try library_context with the question as asked, or other words.'}
+            'next': 'Read a topic with library_topic, or ask library_context with the question to get the matched passages at once.' if blocks else 'Try library_context with the question as asked, or other words.'}
 
 
 def _topic_or_error(col, topic):
@@ -390,9 +433,10 @@ def _topic_or_error(col, topic):
 
 @_safe
 def library_topic(collection: Annotated[str, Field(description='Collection name, slug or id')],
-                  topic: Annotated[str, Field(description='Topic slug, title or alias')]) -> dict:
-    """One full topic page by slug: its Markdown (sources cited as [s1], [s2]..., listed in `sources`), type, summary, aliases, typed links in both directions, the
-    source documents behind it and the data-model entities it is about. The atomic claims with their quotes are in library_topic_claims.
+                  topic: Annotated[str, Field(description='Topic slug, title or alias')],
+                  section: Annotated[str | None, Field(description="Only this section of the page: a heading from the topic's `outline`. Omit for the whole page")] = None) -> dict:
+    """One topic page by slug, whole or one section of it: its Markdown (sources cited as [s1], [s2]..., listed in `sources`), outline, type, summary, aliases,
+    typed links in both directions, the source documents behind it and the data-model entities it is about. The atomic claims with their quotes are in library_topic_claims.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
     col = _pick(collection)
     t, err = _topic_or_error(col, topic)
@@ -404,13 +448,19 @@ def library_topic(collection: Annotated[str, Field(description='Collection name,
         aliases = [r['alias'] for r in c.execute('SELECT alias FROM library.topic_alias WHERE topic_id=%s AND collection_id=%s ORDER BY alias', (t['id'], col.id)).fetchall()]
         srcs = c.execute('SELECT s.id, s.name, s.title, ts.wiki_version FROM library.topic_source ts JOIN library.source s ON s.id=ts.source_id AND s.collection_id=ts.collection_id WHERE ts.topic_id=%s ORDER BY s.name', (t['id'],)).fetchall()
     ver, md = index.published(col.id, t['id'])
+    outline = _outline(md)
+    part = None
+    if section:
+        part, md = _section(md, section)
+        if part is None:
+            return {**_head(col), 'topic': t['slug'], 'error': f'no section {section!r} on this page', 'outline': outline}
     legend = {'by_id': {}, 'list': []}
     md = _short_citations(col, md, legend)
     refs = legend['by_id']
     for r in srcs:                                                                      # sources behind the topic that the page does not cite get a reference too
         refs.setdefault(str(r['id']), f's{len(refs) + 1}')
     return {**_head(col), 'topic': t['slug'], 'title': t['title'], 'type': t['topic_type'], 'kind_of': bridge.kinds_of(col.id, [t['id']]).get(t['id'], []), 'summary': t['summary'],
-            'link': _link(col, t['slug']), 'aliases': aliases, 'version': ver, 'markdown': md, 'needs_revision': t['needs_revision'], 'model': _model_of(col, t['id']),
+            'link': _link(col, t['slug']), 'aliases': aliases, 'version': ver, 'outline': outline, **({'section': part} if part else {}), 'markdown': md, 'needs_revision': t['needs_revision'], 'model': _model_of(col, t['id']),
             **({'sources': [{'ref': refs[str(r['id'])], 'source_id': str(r['id']), 'name': r['title'] or r['name'], 'wiki_version': r['wiki_version'], 'link': _source_link(col, r['id'])} for r in srcs]}
                if access.shows_sources() else {}),
             'related': [{'relation': r['relation'], 'topic': r['slug'], 'title': r['title'], 'why': r['context']} for r in out],

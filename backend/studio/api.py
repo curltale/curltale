@@ -36,6 +36,9 @@ def bootstrap():
         n = library_index.recut_all()                                    # passages cut again by the current rule (EMBEDDING_MAX_TOKENS or the rule changed, or once after the upgrade)
         if n:
             print('cut', n, 'library passages again by the current rule', flush=True)
+        p = library_index.fill_positions()                               # once: passages stored before their place in the page was recorded
+        if p:
+            print('recorded the place of', p, 'library passages in their pages', flush=True)
         n = words.reindex_all()                                          # word index in each collection's language (once after the upgrade, or a changed default)
         if n:
             print('rewrote the word index of', n, 'library passages', flush=True)

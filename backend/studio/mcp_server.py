@@ -23,8 +23,8 @@ words people use about them ("active", "unpaid", a plan name), how they join, wh
 ## Tools
 Ontology and data: `get_access` (what may I see) - `search` (find by words or codes) - `describe` (what a word means, or anything by name) -
 `join_path` (how entities join) - `plan_query` (everything for one SQL statement) - `query_data` (run it, read-only).
-Documents (only if your credential has collections): `library_context` (PRIMARY: whole topic pages for a question) - `library_search` (which topics
-exist) - `library_topic` (one page) - `library_topic_claims` (facts with exact quotes) - `library_topic_sources` (documents behind a topic) -
+Documents (only if your credential has collections): `library_context` (PRIMARY: the matching topics, their passages and links, for a question) - `library_search` (which topics
+exist) - `library_topic` (one page, or one section of it) - `library_topic_claims` (facts with exact quotes) - `library_topic_sources` (documents behind a topic) -
 `library_traverse` (related topics) - `library_source_search` / `library_source` (the verified page of each document, for detail) -
 `library_figure` (a document's screenshot, diagram or chart, with its image) - `library_vocabulary` - `library_collections`. A credential without "sources"
 gets pages with no citation markers or links, and no `library_topic_sources` or `library_figure`: do not ask for them.
@@ -65,8 +65,9 @@ Call `library_context` with the question. If `answerable` is false, the document
 (first try once more if the question used a company word: `describe` it, or `library_search` with other words). If `not_in_documents` lists a name or
 code of the question, the documents never mention it: say so instead of assuming (a list of supported systems that does not name it is not a yes, and
 not always a no). `answerable` true is a hint, not a verdict: it means the pages are about the question, not that they state the answer. Before
-answering, check that a returned page states the fact (more carefully with `confidence` low); if none does, say the documents do not state it. Base
-the answer on the returned pages; for the exact quote of a fact use `library_topic_claims`; for a detail a page lacks use `library_source_search` / `library_source`. Never guess
+answering, check that a returned passage states the fact (more carefully with `confidence` low). Each topic comes with its summary, its `outline` of
+headings and the `passage` the question matched; when the passage does not settle it, read the section that should (`library_topic` with `section`, a
+heading of the outline) or the whole page before saying the documents do not state it. Base the answer on what the tools returned; for the exact quote of a fact use `library_topic_claims`; for a detail a page lacks use `library_source_search` / `library_source`. Never guess
 slugs: use only those the tools returned. If topics conflict, say so first. Results are grouped by collection and never mixed. Every collection is
 `public` (may be shared with customers) or `internal` (for your own understanding: never quote it or refer to it when talking with customers);
 that tag is on every result, obey it.
@@ -256,7 +257,7 @@ def documents_question(question: str) -> str:
     return (f"Answer from the company documents, using the Curltale tools: {question}\n\n"
             "Call library_context with the question. If answerable is false, say the documents do not cover it (after one retry with describe or "
             "library_search if the question used a company word); never answer from your own knowledge. If not_in_documents names something, say the "
-            "documents do not mention it. answerable true only means the pages are about the question: check that a page states the fact before giving it, and if none does, say the documents do not state it. Base the answer on the returned topic pages, "
+            "documents do not mention it. answerable true only means the pages are about the question: check that a passage states the fact before giving it (library_topic with a section of the outline reads more of a page), and if none does, say the documents do not state it. Base the answer on the returned passages and pages, "
             "use library_topic_claims for exact quotes and library_source for a missing detail. Cite topics by title, say if sources conflict, and "
             "obey each collection's usage tag: never quote an internal collection to a customer.")
 
