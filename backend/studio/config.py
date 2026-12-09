@@ -33,7 +33,7 @@ LLM_BASE_URL = env('LLM_BASE_URL', OPENROUTER_BASE)         # any OpenAI-compati
 EMBEDDING_PROVIDER = env('EMBEDDING_PROVIDER', 'local')
 EMBEDDING_MODEL = env('EMBEDDING_MODEL', 'BAAI/bge-base-en-v1.5')
 EMBEDDING_DIM = int(env('EMBEDDING_DIM', '768'))
-EMBEDDING_MAX_TOKENS = int(env('EMBEDDING_MAX_TOKENS', '512'))     # what the model reads of one passage; the Library cuts documents to fit it
+EMBEDDING_MAX_TOKENS = int(env('EMBEDDING_MAX_TOKENS', '300'))     # the Library's passage size: passages are 3/4 of it (chunking.py); at most the model's limit (512 for bge-base)
 # BGE models retrieve better when the question (not the stored text) carries this instruction; empty for models that do not need it
 EMBEDDING_QUERY_PREFIX = env('EMBEDDING_QUERY_PREFIX', 'Represent this sentence for searching relevant passages: ')
 DATA_DIR = env('DATA_DIR', '/app/data')                        # the mounted data folder (backups, file databases, Library files)

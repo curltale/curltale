@@ -136,12 +136,13 @@ def _tokens(text):
     return max(1, len(text or '') // 4)
 
 
-RERANK_PASSAGES, RERANK_CHARS = 10, 800               # passages scored per question and characters of each (measured: recall held, under a second on 4 CPU cores)
+RERANK_PASSAGES = 10                                 # passages scored per question, each whole: every passage is cut by one rule (chunking.py, from EMBEDDING_MAX_TOKENS), so
+                                                     # the reranker reads exactly what was embedded (record 0000: a cut hid facts at the end of passages)
 
 
 def _passage(h):
     head = h['title'] + (' > ' + ' > '.join(h['heading_path']) if h.get('heading_path') else '')
-    return f"{head}\n{(h.get('text') or '')[:RERANK_CHARS]}"
+    return f"{head}\n{h.get('text') or ''}"
 
 
 def _topic_hits(col, query, k):
@@ -271,7 +272,9 @@ def library_context(query: Annotated[str, Field(description="The user's question
     listed once in `sources`), `related` (more topics linked to these, with the typed links), `relationships` (typed links whose meaning matches the
     question), `answerable` and `confidence`. If `answerable` is false, the knowledge base does not cover the question (only the `closest` topic titles come
     back): say so, do not answer from your own knowledge. `not_in_documents` lists names and codes of the question the documents never mention: say the
-    documents do not mention them rather than assume an answer. `confidence` is high, low or none.
+    documents do not mention them rather than assume an answer. `confidence` is high, low or none. `answerable` true is a hint, not a verdict: the pages
+    are about the question, but may not state its answer (a list of supported systems is about "do you support X?" without naming X); check that a
+    page states the fact before giving it, and if none does, say the documents do not state it.
     Cite topics by title; the claims behind a page are in library_topic_claims, the documents in library_topic_sources. A topic's `model` list names the
     data entities it concerns: to apply a rule to the data, pass them to plan_query with the rule's conditions.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
@@ -336,7 +339,8 @@ def library_context(query: Annotated[str, Field(description="The user's question
                      'words_found': list(most_found) if most_found is not None else None,
                      'reranker': rerank.model_name()},
             'note': note,
-            'next': ('Answer from these pages. Exact quote of a fact: library_topic_claims. A detail no page carries: library_source_search, then library_source. '
+            'next': ('These pages are about the question; check that one states the answer before giving it, and if none does, say the documents do not '
+                     'state it. Exact quote of a fact: library_topic_claims. A detail no page carries: library_source_search, then library_source. '
                      'Applying a rule to the data: plan_query with the entities in a topic\'s `model` list.') if answerable else
                     ('Before saying the documents do not cover it: if the question uses a company-specific word, describe(word) gives its meaning and other '
                      'names, then try library_context with those words once.')}

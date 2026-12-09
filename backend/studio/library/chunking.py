@@ -11,9 +11,19 @@ def tokens(text):
     return max(1, int(len(text) / CHARS_PER_TOKEN))
 
 
+OVERLAP = 8                                 # each passage repeats the last eighth of the one before, so a fact across a boundary is whole in one of them
+RULE = 1                                    # the cutting rule's version: raise it when chunk() changes how it cuts, and every collection is cut again
+
+
 def target_tokens():
-    """About three quarters of what the embedding model reads, leaving room for estimate error."""
+    """About three quarters of what the embedding model reads, leaving room for estimate error. The one size of every passage (source text,
+    source wikis, topic pages), and what the reranker reads whole."""
     return max(64, int(config.EMBEDDING_MAX_TOKENS * 0.75))
+
+
+def rule():
+    """How passages are cut now, as a collection records it: a different value means its passages are cut again."""
+    return f'{target_tokens()} tokens, overlap 1/{OVERLAP}, rule {RULE}'
 
 
 def _split_long(paragraph, limit):
@@ -40,7 +50,7 @@ def _split_long(paragraph, limit):
 def chunk(text, target=None, overlap=None):
     """-> [{'idx', 'text', 'tokens', 'char_start', 'char_end', 'heading_path', 'location'}]. Paragraph based; a new chunk starts at a page, slide or sheet marker."""
     target = target or target_tokens()
-    overlap = target // 8 if overlap is None else overlap
+    overlap = target // OVERLAP if overlap is None else overlap
     paras = []                                                          # (text, char offset)
     pos = 0
     for raw in re.split(r'\n{2,}', text):

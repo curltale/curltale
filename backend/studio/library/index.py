@@ -16,7 +16,6 @@ from .. import config, embeddings, settings, vectors
 from ..db import conn
 from . import chunking, words
 
-WIKI_CHUNK_TOKENS = 600                       # never more than the embedding model reads whole
 BATCH = 16
 EMBEDDED_AS = 2                               # passages embedded with their place in front (1 or empty: the passage text alone)
 LAYER = {'library.wiki_chunk': 'wiki', 'library.topic_chunk': 'topic', 'library.source_chunk': 'source'}
@@ -39,12 +38,9 @@ def norm(text):
     return re.sub(r'\s+', ' ', (text or '').strip().lower())
 
 
-def chunk_markdown(markdown):
-    return chunking.chunk(markdown or '', target=min(WIKI_CHUNK_TOKENS, chunking.target_tokens()), overlap=0)
-
-
-def _embed_rows(table, rows):
-    """rows: [(id, text)] -> fills the vectors it can; a missing or failing embedding model leaves them for the backfill."""
+def embed_passages(table, rows, ctx=None, lo=50, hi=95):
+    """The one way passages get their vector, in every layer. rows: [(id, text to embed)] -> how many were embedded; a missing or failing
+    embedding model leaves the rest for the back-fill. ctx: a job's progress, from lo to hi percent."""
     if not rows or not embeddings.available():
         return 0
     cast = vectors.spec(config.EMBEDDING_DIM)['cast']
@@ -59,6 +55,8 @@ def _embed_rows(table, rows):
             for (rid, _), v in zip(batch, vecs):
                 c.execute(f'UPDATE {table} SET embedding=%s::{cast}, embedded_as={EMBEDDED_AS} WHERE id=%s', (embeddings.vec_literal(v), rid))
         done += len(batch)
+        if ctx:
+            ctx.progress('embedding passages', lo + int((hi - lo) * done / len(rows)))
     return done
 
 
@@ -67,10 +65,16 @@ def insert_values(c, cid, text):
     return words.columns(words.language(c, cid), text)
 
 
-def _store_chunks(table, owner, cid, owner_id, version, markdown):
-    parts = chunk_markdown(markdown)
+def _lock(c, owner_id, version=None):
+    """One writer at a time for the passages of a page version or a source (a re-cut and a page write never interleave)."""
+    c.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (f'passages:{owner_id}:{version}',))
+
+
+def _store_chunks(table, owner, cid, owner_id, version, markdown, embed=True):
+    parts = chunking.chunk(markdown or '')
     ids = []
     with conn() as c:
+        _lock(c, owner_id, version)
         title = c.execute(f'SELECT {TITLE_SQL[table]} AS t FROM (SELECT %s::uuid AS {owner}) x', (owner_id,)).fetchone()['t']
         c.execute(f'DELETE FROM {table} WHERE {owner}=%s AND version=%s', (owner_id, version))
         for p in parts:
@@ -78,8 +82,21 @@ def _store_chunks(table, owner, cid, owner_id, version, markdown):
             ids.append((c.execute(f'INSERT INTO {table} (collection_id,{owner},version,idx,text,tokens,heading_path,tsv,tsv_lang,nwords) VALUES (%s,%s,%s,%s,%s,%s,%s,{wsql}) RETURNING id',
                                   (cid, owner_id, version, p['idx'], p['text'], p['tokens'], p['heading_path'], *wpar)).fetchone()['id'], place_text(title, p['heading_path'], p['text'])))
     words.touch(cid, LAYER[table])
-    _embed_rows(table, ids)
+    if embed:
+        embed_passages(table, ids)
     return len(parts)
+
+
+def store_source_chunks(c, cid, sid, parts):
+    """Replace the passages of a source's text (in the caller's transaction): -> their ids, in order. Not embedded here."""
+    _lock(c, sid)
+    c.execute('DELETE FROM library.source_chunk WHERE source_id=%s AND collection_id=%s', (sid, cid))
+    ids = []
+    for p in parts:
+        wsql, wpar = insert_values(c, cid, p['text'])
+        ids.append(c.execute(f'INSERT INTO library.source_chunk (collection_id,source_id,idx,text,tokens,char_start,char_end,heading_path,location,tsv,tsv_lang,nwords) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,{wsql}) RETURNING id',
+                             (cid, sid, p['idx'], p['text'], p['tokens'], p['char_start'], p['char_end'], p['heading_path'], p['location'], *wpar)).fetchone()['id'])
+    return ids
 
 
 def index_wiki(cid, sid, version, markdown):
@@ -160,10 +177,48 @@ def backfill(limit=2000):
         n += 1
     for current_only in (True, False):                                   # what search reads first, then the older versions
         for table in ('library.topic_chunk', 'library.wiki_chunk'):
-            n += _embed_rows(table, stale_rows(table, limit, current_only))
+            n += embed_passages(table, stale_rows(table, limit, current_only))
         if n:
             return n
     return n
+
+
+# ---------------------------------------------------------------- passage size
+def recut(cid):
+    """Cut every passage of a collection again by the current rule (EMBEDDING_MAX_TOKENS or the rule changed, or once after the upgrade that records it): every
+    version of its topic pages and source wikis from their markdown, every source from its stored text. The claims' wiki passage is found again.
+    New passages have no vector yet: the back-fill embeds them, what search reads first. -> passages written."""
+    n = 0
+    with conn() as c:
+        tv = c.execute('SELECT topic_id, version, markdown FROM library.topic_version WHERE collection_id=%s ORDER BY topic_id, version', (cid,)).fetchall()
+        wv = c.execute('SELECT source_id, version, markdown FROM library.wiki_version WHERE collection_id=%s ORDER BY source_id, version', (cid,)).fetchall()
+        st = [r['source_id'] for r in c.execute('SELECT source_id FROM library.source_text WHERE collection_id=%s ORDER BY source_id', (cid,)).fetchall()]
+    for r in tv:
+        n += _store_chunks('library.topic_chunk', 'topic_id', cid, r['topic_id'], r['version'], r['markdown'], embed=False)
+    for r in wv:
+        n += _store_chunks('library.wiki_chunk', 'source_id', cid, r['source_id'], r['version'], r['markdown'], embed=False)
+        with conn() as c:
+            ev = c.execute('SELECT id, quote FROM library.claim_source WHERE collection_id=%s AND source_id=%s AND wiki_version=%s', (cid, r['source_id'], r['version'])).fetchall()
+        for e in ev:
+            place = quote_place(cid, r['source_id'], r['version'], e['quote'])
+            with conn() as c:
+                c.execute('UPDATE library.claim_source SET wiki_chunk=%s WHERE id=%s', (place, e['id']))
+    for sid in st:
+        with conn() as c:
+            t = c.execute('SELECT text FROM library.source_text WHERE source_id=%s AND collection_id=%s', (sid, cid)).fetchone()
+            if t:
+                n += len(store_source_chunks(c, cid, sid, chunking.chunk(t['text'])))
+    words.touch(cid, 'source')
+    with conn() as c:
+        c.execute('UPDATE library.collection SET chunked_as=%s WHERE id=%s', (chunking.rule(), cid))
+    return n
+
+
+def recut_all():
+    """Collections whose passages were cut by another rule: cut again, one by one. -> passages written."""
+    with conn() as c:
+        todo = [r['id'] for r in c.execute('SELECT id FROM library.collection WHERE chunked_as IS DISTINCT FROM %s', (chunking.rule(),)).fetchall()]
+    return sum(recut(cid) for cid in todo)
 
 
 def quote_place(cid, sid, version, quote):
@@ -308,12 +363,6 @@ def published(cid, tid):
     with conn() as c:
         r = c.execute("SELECT version, markdown FROM library.topic_version WHERE topic_id=%s AND collection_id=%s AND status='published' ORDER BY version DESC LIMIT 1", (tid, cid)).fetchone()
     return (r['version'], r['markdown']) if r else (None, '')
-
-
-def topic_window(cid, tid, version, idx, before=1, after=1):
-    with conn() as c:
-        return c.execute('SELECT idx, text, tokens FROM library.topic_chunk WHERE collection_id=%s AND topic_id=%s AND version=%s AND idx BETWEEN %s AND %s ORDER BY idx',
-                         (cid, tid, version, max(0, idx - before), idx + after)).fetchall()
 
 
 def approved_wiki(cid, sid):

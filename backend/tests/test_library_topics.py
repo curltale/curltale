@@ -518,3 +518,23 @@ def test_a_page_states_a_fact_when_its_numbers_codes_and_most_words_are_there():
     lost = topics.unstated(page.split('Accounts')[0], [{'n': 8, 'text': 'Suspended accounts receive no credit note until the outstanding debt is settled.', 'quote': ''}])
     assert [c['n'] for c in lost] == [8] and topics.missing_text(lost).endswith('(8) Suspended accounts receive no credit note until the outstanding debt is settled.')
 
+
+
+def test_topic_and_wiki_passages_are_cut_again_and_claims_keep_their_wiki_passage(client, world, tfake, monkeypatch):
+    from studio import config
+    from studio.library import index
+    a = world['a']['id']
+    tfake([analysis(REFUNDS, PREMIUM)])
+    _as(client, 'ann'); sid = _upload(client, a, 'refunds.md', DOC).json()['id']
+    _run()
+    index.recut_all()
+    with db.conn() as c:
+        c.execute('UPDATE library.claim_source SET wiki_chunk=99 WHERE source_id=%s', (sid,))                     # wrong on purpose: found again by the re-cut
+        c.execute("UPDATE library.collection SET chunked_as='an older rule' WHERE id=%s", (a,))
+    assert index.recut(a) > 0
+    with db.conn() as c:
+        assert c.execute('SELECT count(*) AS n FROM library.topic_chunk WHERE collection_id=%s', (a,)).fetchone()['n'] >= 2
+        assert c.execute('SELECT count(*) AS n FROM library.wiki_chunk WHERE collection_id=%s', (a,)).fetchone()['n'] >= 1
+        assert {r['wiki_chunk'] for r in c.execute('SELECT wiki_chunk FROM library.claim_source WHERE source_id=%s', (sid,)).fetchall()} == {0}
+    t = client.get(f'/api/library/collections/{a}/topics/refund-policy').json()
+    assert 'thirty days' in t['claims'][0]['evidence'][0]['passage']

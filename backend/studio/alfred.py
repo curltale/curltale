@@ -27,7 +27,8 @@ EXTRAS = """
   with the rule (cite the topic) and the figure (name the definitions used).
 - Company documents (a curated, citation-backed knowledge base of verified topic pages): when a question is about what the documents say (policies, procedures,
   product facts, offers, prices), call `library_context` with the question first. If `answerable` is false, say the documents do not cover it; never fabricate. If `not_in_documents`
-  names something from the question, say the documents do not mention it rather than assume.
+  names something from the question, say the documents do not mention it rather than assume. `answerable` true is a hint: the pages are about the
+  question, which does not mean they state the answer; check that a page states the fact, and if none does, say the documents do not state it.
   Base the answer on the returned topic pages and passages; when they lack a detail, read the claims (`library_topic_claims`), the related topics
   (`library_traverse`, `library_topic`) or the source wiki (`library_source_search`, `library_source`). Never state facts not found in what the tools returned,
   and never guess slugs. If topics conflict, surface the conflict before answering. Name the topics and documents you used as links with the `link` the tool

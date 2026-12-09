@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from .. import access, auth, db, llm, ratelimit, settings
-from . import fetch as fetching, jobs, netguard, pipeline, retrieval, scope as S, storage, topics as topics_mod, vocab, health as health_mod, bridge, interview as interview_mod, export as export_mod, words  # noqa: F401  (pipeline registers the job handlers)
+from . import fetch as fetching, jobs, netguard, pipeline, retrieval, scope as S, storage, topics as topics_mod, vocab, health as health_mod, bridge, interview as interview_mod, export as export_mod, words, chunking  # noqa: F401  (pipeline registers the job handlers)
 
 router = APIRouter(prefix='/api/library')
 
@@ -87,8 +87,8 @@ def create_collection(body: NewCollection, u=Depends(auth.admin_user)):
             if not c.execute('SELECT 1 FROM library.collection WHERE slug=%s', (slug,)).fetchone():
                 break
             n += 1
-        r = c.execute('INSERT INTO library.collection (slug,name,description,usage,allow_ai,agents_may_read,created_by,language,indexed_language) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
-                      (slug, name, body.description.strip(), body.usage, body.allow_ai, body.agents_may_read, u['username'], body.language or None, body.language or words.default_language())).fetchone()
+        r = c.execute('INSERT INTO library.collection (slug,name,description,usage,allow_ai,agents_may_read,created_by,language,indexed_language,chunked_as) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
+                      (slug, name, body.description.strip(), body.usage, body.allow_ai, body.agents_may_read, u['username'], body.language or None, body.language or words.default_language(), chunking.rule())).fetchone()
         if body.manager:
             c.execute("INSERT INTO library.grant_ (collection_id,username,level,granted_by) VALUES (%s,%s,'manage',%s)", (r['id'], body.manager, u['username']))
     vocab.seed(r['id'])

@@ -66,22 +66,6 @@ def replace_figures(c, col, sid, rows):
     return old - {r[5] for r in rows if r[5]}
 
 
-def embed_chunks(rows, ctx=None, lo=50, hi=95):
-    """Fill the vector of passages given as [(id, text)]. Returns how many were embedded."""
-    cast = vectors.spec(config.EMBEDDING_DIM)['cast']
-    done = 0
-    for i in range(0, len(rows), BATCH):
-        batch = rows[i:i + BATCH]
-        vecs = embeddings.embed([t for _, t in batch])
-        with conn() as c:
-            for (cid, _), v in zip(batch, vecs):
-                c.execute(f'UPDATE library.source_chunk SET embedding=%s::{cast}, embedded_as={index.EMBEDDED_AS} WHERE id=%s', (embeddings.vec_literal(v), cid))
-        done += len(batch)
-        if ctx:
-            ctx.progress('embedding passages', lo + int((hi - lo) * done / len(rows)))
-    return done
-
-
 @jobs.handler('source.ingest')
 def ingest(job, ctx):
     sid, col = job['source_id'], job['collection_id']
@@ -141,14 +125,9 @@ def ingest(job, ctx):
         parts = chunking.chunk(res.text)
         with conn() as c:
             unused = replace_figures(c, col, sid, fig_rows)
-            c.execute('DELETE FROM library.source_chunk WHERE source_id=%s AND collection_id=%s', (sid, col))
             c.execute('DELETE FROM library.source_text WHERE source_id=%s AND collection_id=%s', (sid, col))
             c.execute('INSERT INTO library.source_text (source_id,collection_id,title,text,extractor) VALUES (%s,%s,%s,%s,%s)', (sid, col, res.title, res.text, fname.rsplit('.', 1)[-1].lower()))
-            ids = []
-            for p in parts:
-                wsql, wpar = index.insert_values(c, col, p['text'])
-                ids.append(c.execute(f'INSERT INTO library.source_chunk (collection_id,source_id,idx,text,tokens,char_start,char_end,heading_path,location,tsv,tsv_lang,nwords) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,{wsql}) RETURNING id',
-                                     (col, sid, p['idx'], p['text'], p['tokens'], p['char_start'], p['char_end'], p['heading_path'], p['location'], *wpar)).fetchone()['id'])
+            ids = index.store_source_chunks(c, col, sid, parts)
         words.touch(col, 'source')
         place = res.title or fname.rsplit('.', 1)[0]
         for key in unused:                                                  # images of the previous version that this one no longer has
@@ -159,7 +138,9 @@ def ingest(job, ctx):
         embedded = 0
         if embeddings.available():
             ctx.progress('embedding passages', 50)
-            embedded = embed_chunks(list(zip(ids, [index.place_text(place, p['heading_path'], p['text']) for p in parts])), ctx)
+            embedded = index.embed_passages('library.source_chunk', list(zip(ids, [index.place_text(place, p['heading_path'], p['text']) for p in parts])), ctx)
+            if embedded < len(ids):
+                res.notes.append(f'{len(ids) - embedded} passages are not embedded yet (the embedding model failed): they are filled in the background')
         else:
             res.notes.append('passages are not embedded yet: no embedding model is available, so search uses keywords only')
         wiki_status = 'skipped'
@@ -201,7 +182,7 @@ def backfill_embeddings(limit=2000):
     if not embeddings.available():
         return 0
     rows = index.stale_rows('library.source_chunk', limit)
-    return embed_chunks(rows) if rows else 0
+    return index.embed_passages('library.source_chunk', rows)
 
 
 @jobs.handler('source.wiki')

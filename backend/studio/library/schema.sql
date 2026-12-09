@@ -417,6 +417,7 @@ END $$;
 -- word search (decision record 0000, decision 11): each collection's language, and BM25 statistics per collection and layer (library/words.py)
 ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS language text;              -- a text search configuration (english, italian, simple...); empty: the installation's default
 ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS indexed_language text;      -- the language its passages' word index is written in
+ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS chunked_as text;          -- the rule its passages were cut by (chunking.rule: size, overlap, version); NULL: before it was recorded
 CREATE TABLE IF NOT EXISTS library.word_stat (
   collection_id uuid NOT NULL REFERENCES library.collection ON DELETE CASCADE,
   layer         text NOT NULL,                      -- topic, wiki, source

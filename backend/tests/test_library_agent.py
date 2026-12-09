@@ -178,7 +178,7 @@ def test_reading_inside_a_long_wiki_returns_matches_with_neighbours_within_a_bud
     r = mcp_call(client, library['toks']['a'], 'library_source', {**args, 'query': 'zebracrossing tariff'})
     got = [(p['passage'], p['match']) for p in r['passages']]
     assert (hit, True) in got and (hit - 1, False) in got and (hit + 1, False) in got
-    monkeypatch.setattr(agent, 'READ_CHARS', 1000)
+    monkeypatch.setattr(agent, 'READ_CHARS', 300)       # below one passage (about 790 characters at the default size)
     tight = mcp_call(client, library['toks']['a'], 'library_source', {**args, 'around': hit, 'window': 3})
     assert [p['passage'] for p in tight['passages']] == [hit] and tight['passages'][0].get('cut') and tight['not_included']    # one passage over the budget is cut, never dropped
 

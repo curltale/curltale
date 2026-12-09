@@ -106,3 +106,51 @@ def test_found_words_counts_the_questions_words_in_the_collection(client, loaded
     assert words.found_words(loaded, 'what is the weather tomorrow', layer='source') == (0, 2)
     assert words.found_words(loaded, 'the and of', layer='source') is None
 
+
+
+def test_passages_are_cut_again_when_their_size_changes(client, world, monkeypatch):
+    """One value sets the passage size (EMBEDDING_MAX_TOKENS: passages are 3/4 of it) and the reranker reads each passage whole: a change re-cuts
+    every collection once, and the back-fill embeds the new passages."""
+    from studio import config
+    from studio.library import chunking, pipeline
+    a = world['a']['id']
+    _as(client, 'ann')
+    _upload(client, a, 'long.md', ('# Handbook\n\n' + '\n\n'.join(f'Rule {i}: the request form {i} is answered within {i + 2} working days by the desk.' for i in range(30))).encode())
+    _run()
+    with db.conn() as c:
+        before = c.execute('SELECT count(*) AS n FROM library.source_chunk WHERE collection_id=%s', (a,)).fetchone()['n']
+        assert c.execute('SELECT chunked_as FROM library.collection WHERE id=%s', (a,)).fetchone()['chunked_as'] == chunking.rule()   # recorded at creation
+    index.recut_all()                                                                    # world's collections may predate the column: cut once
+    assert index.recut_all() == 0                                                        # nothing left at another size
+    monkeypatch.setattr(config, 'EMBEDDING_MAX_TOKENS', 100)                             # an administrator wants smaller passages: 75 tokens
+    monkeypatch.setattr(embeddings, 'available', lambda: True)
+    monkeypatch.setattr(embeddings, 'embed', fake_embed)
+    monkeypatch.setattr(embeddings, 'embed_query', lambda q: fake_embed([q])[0])
+    assert index.recut_all() > 0
+    with db.conn() as c:
+        rows = c.execute('SELECT text, tokens, embedding IS NULL AS bare FROM library.source_chunk WHERE collection_id=%s', (a,)).fetchall()
+        assert len(rows) > before and all(r['tokens'] <= 75 for r in rows) and all(r['bare'] for r in rows)       # smaller, and waiting for the back-fill
+        assert c.execute('SELECT chunked_as FROM library.collection WHERE id=%s', (a,)).fetchone()['chunked_as'] == '75 tokens, overlap 1/8, rule 1'
+        c.execute("UPDATE library.word_stat SET built_at = now() - interval '1 hour' WHERE collection_id=%s", (a,))
+    assert pipeline.backfill_embeddings(1000) == len(rows)
+    assert 'Rule 29: the request form 29' in ' '.join(p['text'] for p in client.get(f'/api/library/collections/{a}/search', params={'q': 'request form 29'}).json()['passages'])
+    assert index.recut_all() == 0
+
+
+def test_source_text_and_pages_are_cut_by_one_rule_with_overlap(client, world):
+    """Source text, source wikis and topic pages are stages of the same text: one cutter, one size, the same overlap."""
+    from studio.library import chunking
+    a = world['a']['id']
+    _as(client, 'ann')
+    body = '# Handbook\n\n' + '\n\n'.join(f'Rule {i}: the request form {i} is answered within {i + 2} working days by the desk.' for i in range(40))
+    sid = _upload(client, a, 'long.md', body.encode()).json()['id']
+    _run()
+    with db.conn() as c:
+        c.execute("INSERT INTO library.wiki_version (collection_id, source_id, version, markdown, origin) VALUES (%s,%s,7,%s,'edited')", (a, sid, body))
+    index.index_wiki(a, sid, 7, body)
+    with db.conn() as c:
+        src = [r['text'] for r in c.execute('SELECT text FROM library.source_chunk WHERE source_id=%s ORDER BY idx', (sid,)).fetchall()]
+        wik = [r['text'] for r in c.execute('SELECT text FROM library.wiki_chunk WHERE source_id=%s AND version=7 ORDER BY idx', (sid,)).fetchall()]
+    assert len(wik) >= 2 and len(wik) == len(src)
+    assert all(w.split('\n\n')[-1] in nxt for w, nxt in zip(wik, wik[1:]))          # each passage's last paragraph opens the next one
+    assert chunking.rule().endswith(f'overlap 1/{chunking.OVERLAP}, rule {chunking.RULE}')

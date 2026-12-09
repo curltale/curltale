@@ -31,8 +31,11 @@ def bootstrap():
     if embeddings.available():
         threading.Thread(target=lambda: embeddings.embed_query('warm up'), daemon=True).start()      # load the local model now, not on the first question
     def _fill():
-        from .library import pipeline, words
+        from .library import index as library_index, pipeline, words
         from .library import topics as library_topics
+        n = library_index.recut_all()                                    # passages cut again by the current rule (EMBEDDING_MAX_TOKENS or the rule changed, or once after the upgrade)
+        if n:
+            print('cut', n, 'library passages again by the current rule', flush=True)
         n = words.reindex_all()                                          # word index in each collection's language (once after the upgrade, or a changed default)
         if n:
             print('rewrote the word index of', n, 'library passages', flush=True)
