@@ -179,3 +179,45 @@
 - {q: "What does a P2 priority mean, and do you have an office in Singapore?", kind: answer, expect: ["some devices"], tags: [two_part]}
 - {q: "How much does storage overage cost per GB, and what is your carbon footprint?", kind: answer, expect: ["0.04 EUR"], tags: [two_part]}
 - {q: "Who approves an expense claim above 1,000 EUR, and is there a company gym?", kind: answer, expect: ["approval from Finance", "approved by Finance"], tags: [two_part, internal]}
+
+# --- in the asker's own words (written from the documents by a model that did not see the ontology: record 0000, step 4)
+- {q: "How long do we get to pay an invoice before it's overdue?", kind: answer, expect: ["30 days net"], tags: [own_words]}
+- {q: "What do you charge us on top if we pay our bill late?", kind: answer, expect: ["1.5 percent per month"], tags: [own_words]}
+- {q: "There's a mistake on our bill. Can someone just edit it?", kind: answer, expect: ["is never edited", "never edited"], tags: [own_words]}
+- {q: "I filed a grievance about your service. How soon will I hear back that you got it?", kind: answer, expect: ["within 2 business days"], tags: [own_words]}
+- {q: "For how many years do you hold on to grievance files and what came of them?", kind: answer, expect: ["kept for 3 years"], tags: [own_words]}
+- {q: "If I don't like the answer to my grievance, who takes it up next?", kind: answer, expect: ["Complaints Officer"], tags: [own_words]}
+- {q: "On the cheapest tier, how far back can I roll a device?", kind: answer, expect: ["30 days on Essentials"], tags: [own_words]}
+- {q: "Once I cancel, how long can I still pull my files down before they wipe everything?", kind: answer, expect: ["kept for 30 days"], tags: [own_words]}
+- {q: "Which tiers can freeze auto-deletion of old backups for legal reasons?", kind: answer, expect: ["Scale and Enterprise"], tags: [own_words]}
+- {q: "A customer hasn't paid; on what day after the due date do their backups get switched off?", kind: answer, expect: ["Day 45"], tags: [own_words]}
+- {q: "What does it cost to get a cut-off account switched back on after paying up?", kind: answer, expect: ["50 EUR"], tags: [own_words]}
+- {q: "What's the hotel cap per night if I'm travelling to London for work?", kind: answer, expect: ["220 EUR"], tags: [own_words]}
+- {q: "What's the mileage rate if I use my own car for a client visit?", kind: answer, expect: ["0.23 EUR per kilometre"], tags: [own_words]}
+- {q: "How long do I have to upload my receipts for a business trip?", kind: answer, expect: ["within 60 days"], tags: [own_words]}
+- {q: "At what claim size does Finance have to sign off as well as my manager?", kind: answer, expect: ["above 1,000 EUR"], tags: [own_words]}
+- {q: "What do I type in to connect a freshly installed agent to the right vault?", kind: answer, expect: ["one-time code"], tags: [own_words]}
+- {q: "When there's a total outage in a region, how quickly do you post it on the status page?", kind: answer, expect: ["within 60 minutes"], tags: [own_words]}
+- {q: "During a major outage, how often will we get progress updates?", kind: answer, expect: ["every 2 hours"], tags: [own_words]}
+- {q: "When do we get the post-mortem report after a big outage is fixed?", kind: answer, expect: ["within 5 business days"], tags: [own_words]}
+- {q: "Above what data size can you mail drives so we skip the initial upload over the internet?", kind: answer, expect: ["more than 5 TB"], tags: [own_words]}
+- {q: "Which Ubuntu versions can the agent be installed on?", kind: answer, expect: ["Ubuntu 22.04 and later"], tags: [own_words]}
+- {q: "How much cheaper do resellers in the partner programme buy than list?", kind: answer, expect: ["20 percent"], tags: [own_words]}
+- {q: "Who has to sign off if I want to give a customer a special deal of more than 25%?", kind: answer, expect: ["Sales Director"], tags: [own_words]}
+- {q: "Back in 2025, what did the mid-tier plan cost per month?", kind: answer, expect: ["79 EUR"], tags: [own_words]}
+- {q: "What's the per-GB rate for going over my included space now?", kind: answer, expect: ["0.04 EUR per GB"], tags: [own_words]}
+- {q: "How early do I need to cancel to stop my annual plan from rolling over?", kind: answer, expect: ["30 days before"], tags: [own_words]}
+- {q: "What do I save by paying for the whole year upfront?", kind: answer, expect: ["two months free"], tags: [own_words]}
+- {q: "What's the biggest single file I can back up?", kind: answer, expect: ["up to 5 TB"], tags: [own_words]}
+- {q: "What's the rate limit on the REST API?", kind: answer, expect: ["600 requests per minute"], tags: [own_words]}
+- {q: "How many times per day are our O365 mailboxes and SharePoint backed up?", kind: answer, expect: ["three times a day"], tags: [own_words]}
+- {q: "How much can I refund to a customer on my own authority without asking anyone?", kind: answer, expect: ["up to 150 EUR"], tags: [own_words]}
+- {q: "What code do I use when escalating someone who keeps getting refunds?", kind: answer, expect: ["QM-RISK-7"], tags: [own_words]}
+- {q: "What fee is deducted if a customer cancels an annual plan midway and wants money back?", kind: answer, expect: ["10 percent"], tags: [own_words]}
+- {q: "How long until an approved refund hits the customer's card?", kind: answer, expect: ["within 10 business days"], tags: [own_words]}
+- {q: "In which cities are our backups physically stored?", kind: answer, expect: ["Frankfurt and Amsterdam"], tags: [own_words]}
+- {q: "How long does the access I give your helpdesk to see my file names stay valid?", kind: answer, expect: ["72 hours"], tags: [own_words]}
+- {q: "What uptime do you guarantee on the Business plan?", kind: answer, expect: ["99.9 percent"], tags: [own_words]}
+- {q: "If uptime drops below 95% in a month, what share of the fee do I get back as credit?", kind: answer, expect: ["50 percent"], tags: [own_words]}
+- {q: "How fast do you first respond when backups fail across our whole account?", kind: answer, expect: ["30 minutes"], tags: [own_words]}
+- {q: "What are your normal hours for phone and chat help?", kind: answer, expect: ["08:00 to 18:00"], tags: [own_words]}

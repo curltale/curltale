@@ -1,0 +1,2313 @@
+[
+ {
+  "key": "customer",
+  "name": "Customer",
+  "domain": "Sales",
+  "kind": "master",
+  "definition": "A company or organisation that buys Quillmont backup or hosting subscriptions directly or through a reseller. A customer can have several workspaces and billing accounts.",
+  "semantic_table": "crm.customer",
+  "primary_key": "customer_id",
+  "business_key": "customer_number",
+  "system_of_record": "Salesforce CRM",
+  "synonyms": [
+   "client",
+   "account",
+   "company",
+   "organisation",
+   "tenant",
+   "buyer",
+   "reseller",
+   "partner",
+   "non-profit",
+   "education customer"
+  ],
+  "filters": [
+   {
+    "name": "active customer",
+    "filter": "account_status = 'active'",
+    "synonyms": [
+     "live customer",
+     "current customer"
+    ],
+    "description": "Customers whose account is in good standing.",
+    "status": "governed"
+   },
+   {
+    "name": "suspended customer",
+    "filter": "account_status = 'suspended'",
+    "synonyms": [
+     "suspended account",
+     "blocked account",
+     "suspended for non-payment"
+    ],
+    "description": "Customers whose account is suspended, usually for non-payment, so backups have stopped.",
+    "status": "governed"
+   },
+   {
+    "name": "reverse-charge customer",
+    "filter": "country_code IN ('AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE') AND vat_number IS NOT NULL",
+    "synonyms": [
+     "VAT-exempt customer",
+     "EU business customer"
+    ],
+    "description": "EU customers with a valid VAT number who are invoiced without VAT.",
+    "status": "draft"
+   }
+  ],
+  "fields": [
+   {
+    "column": "customer_id",
+    "business_name": "Customer ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "customer_number",
+    "business_name": "Customer number",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "legal_name",
+    "business_name": "Legal name",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "country_code",
+    "business_name": "Country",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "account_status",
+    "business_name": "Account status",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "active",
+     "suspended",
+     "closed"
+    ]
+   },
+   {
+    "column": "account_manager_id",
+    "business_name": "Account manager",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "workspace",
+  "name": "Workspace",
+  "domain": "Product",
+  "kind": "master",
+  "definition": "The customer's environment in the web console in which vaults, devices, users and API keys are managed. It is created at sign-up.",
+  "semantic_table": "product.workspace",
+  "primary_key": "workspace_id",
+  "business_key": "workspace_slug",
+  "system_of_record": "Quillmont Web Console",
+  "synonyms": [
+   "console workspace",
+   "org",
+   "environment",
+   "tenant space"
+  ],
+  "filters": [
+   {
+    "name": "active workspace",
+    "filter": "closed_at IS NULL",
+    "synonyms": [
+     "open workspace",
+     "live workspace"
+    ],
+    "description": "Workspaces that have not been closed.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "workspace_id",
+    "business_name": "Workspace ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "workspace_slug",
+    "business_name": "Workspace name",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "customer_id",
+    "business_name": "Customer",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "created_at",
+    "business_name": "Created at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "closed_at",
+    "business_name": "Closed at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "api_rate_limit_per_min",
+    "business_name": "API rate limit per minute",
+    "type": "integer",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "billing_account",
+  "name": "Billing account",
+  "domain": "Billing",
+  "kind": "master",
+  "definition": "The account that invoices are addressed to, with its own invoice address, payment method and purchase order number. A customer can have several, often one per cost centre.",
+  "semantic_table": "billing.billing_account",
+  "primary_key": "billing_account_id",
+  "business_key": "billing_account_number",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "invoice account",
+   "cost center",
+   "cost centre",
+   "bill-to",
+   "invoicing account",
+   "BA",
+   "PO account"
+  ],
+  "filters": [
+   {
+    "name": "billing account with purchase order",
+    "filter": "po_number IS NOT NULL",
+    "synonyms": [
+     "account with PO",
+     "PO number set"
+    ],
+    "description": "Billing accounts that print a purchase order number on each invoice.",
+    "status": "governed"
+   },
+   {
+    "name": "direct debit account",
+    "filter": "payment_method = 'sepa_direct_debit'",
+    "synonyms": [
+     "SEPA account",
+     "auto-pay account"
+    ],
+    "description": "Billing accounts paid by SEPA direct debit.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "billing_account_id",
+    "business_name": "Billing account ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "customer_id",
+    "business_name": "Customer",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "cost_center_name",
+    "business_name": "Cost centre name",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "invoice_address",
+    "business_name": "Invoice address",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "payment_method",
+    "business_name": "Payment method",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": [
+     "card",
+     "sepa_direct_debit",
+     "bank_transfer"
+    ]
+   },
+   {
+    "column": "po_number",
+    "business_name": "Purchase order number",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "plan",
+  "name": "Plan",
+  "domain": "Product",
+  "kind": "reference",
+  "definition": "A Quillmont product tier (Essentials, Business, Scale, Enterprise) that determines retention window, features, support entitlements and availability commitment.",
+  "semantic_table": "product.plan",
+  "primary_key": "plan_code",
+  "business_key": "plan_code",
+  "system_of_record": "Product catalogue",
+  "synonyms": [
+   "tier",
+   "package",
+   "product tier",
+   "edition",
+   "price plan"
+  ],
+  "filters": [
+   {
+    "name": "self-serve plan",
+    "filter": "plan_code IN ('essentials','business','scale')",
+    "synonyms": [
+     "listed plan",
+     "standard plan"
+    ],
+    "description": "Plans with a public list price; Enterprise is on request.",
+    "status": "governed"
+   },
+   {
+    "name": "plan with availability commitment",
+    "filter": "availability_commitment_pct IS NOT NULL",
+    "synonyms": [
+     "SLA plan"
+    ],
+    "description": "Plans with a contractual monthly availability commitment (all except Essentials).",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "plan_code",
+    "business_name": "Plan code",
+    "type": "text",
+    "role": "key",
+    "sensitivity": "public",
+    "allowed_values": [
+     "essentials",
+     "business",
+     "scale",
+     "enterprise"
+    ]
+   },
+   {
+    "column": "plan_name",
+    "business_name": "Plan name",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "retention_days",
+    "business_name": "Restore point retention (days)",
+    "type": "integer",
+    "role": "attribute",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "availability_commitment_pct",
+    "business_name": "Availability commitment (%)",
+    "type": "decimal",
+    "role": "attribute",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "has_24x7_p1_phone",
+    "business_name": "24/7 P1 phone support",
+    "type": "boolean",
+    "role": "attribute",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "has_named_account_manager",
+    "business_name": "Named account manager",
+    "type": "boolean",
+    "role": "attribute",
+    "sensitivity": "public",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "plan_price",
+  "name": "Plan price",
+  "domain": "Billing",
+  "kind": "reference",
+  "definition": "The price, included storage and overage rate of a plan within a price list period, for example the January 2025 and March 2026 price lists.",
+  "semantic_table": "billing.plan_price",
+  "primary_key": "plan_price_id",
+  "business_key": "plan_code, effective_from",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "price list",
+   "list price",
+   "tariff",
+   "rate card",
+   "pricing",
+   "price"
+  ],
+  "filters": [
+   {
+    "name": "current price",
+    "filter": "effective_from <= current_date AND (effective_to IS NULL OR effective_to >= current_date)",
+    "synonyms": [
+     "current price list",
+     "today's price",
+     "valid price"
+    ],
+    "description": "The price list in force today (the 1 March 2026 list replaces the 2025 one).",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "plan_price_id",
+    "business_name": "Plan price ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "plan_code",
+    "business_name": "Plan",
+    "type": "text",
+    "role": "foreign_key",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "effective_from",
+    "business_name": "Effective from",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "monthly_price_eur",
+    "business_name": "Price per month (EUR, excl. VAT)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "included_storage_gb",
+    "business_name": "Included storage (GB)",
+    "type": "integer",
+    "role": "measure",
+    "sensitivity": "public",
+    "allowed_values": null
+   },
+   {
+    "column": "overage_rate_eur_per_gb",
+    "business_name": "Overage rate (EUR per GB per month)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "public",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "discount",
+  "name": "Discount",
+  "domain": "Sales",
+  "kind": "reference",
+  "definition": "A standard discount programme on the subscription fee, such as reseller, non-profit or education. Discounts do not stack and never apply to overage or one-off services.",
+  "semantic_table": "sales.discount",
+  "primary_key": "discount_code",
+  "business_key": "discount_code",
+  "system_of_record": "CRM",
+  "synonyms": [
+   "partner pricing",
+   "reseller discount",
+   "non-profit discount",
+   "education discount",
+   "rebate",
+   "price reduction"
+  ],
+  "filters": [
+   {
+    "name": "standard discount",
+    "filter": "is_standard = true",
+    "synonyms": [
+     "approved discount",
+     "programme discount"
+    ],
+    "description": "Discounts that need no Sales Director approval.",
+    "status": "governed"
+   },
+   {
+    "name": "discount needing Sales Director approval",
+    "filter": "is_standard = false AND percentage > 25",
+    "synonyms": [
+     "special discount"
+    ],
+    "description": "Non-standard discounts above 25 percent.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "discount_code",
+    "business_name": "Discount code",
+    "type": "text",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "reseller",
+     "non_profit",
+     "education",
+     "special"
+    ]
+   },
+   {
+    "column": "description",
+    "business_name": "Description",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "percentage",
+    "business_name": "Percentage off",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "applicable_plans",
+    "business_name": "Applicable plans",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "is_standard",
+    "business_name": "Standard discount",
+    "type": "boolean",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "proof_renewal_months",
+    "business_name": "Proof renewal (months)",
+    "type": "integer",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "subscription",
+  "name": "Subscription",
+  "domain": "Billing",
+  "kind": "master",
+  "definition": "A customer's monthly or yearly agreement for a plan, assigned to one billing account. It drives invoicing, renewal, suspension and termination.",
+  "semantic_table": "billing.subscription",
+  "primary_key": "subscription_id",
+  "business_key": "subscription_number",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "contract",
+   "plan subscription",
+   "sub",
+   "service agreement",
+   "licence",
+   "subscription contract"
+  ],
+  "filters": [
+   {
+    "name": "active subscription",
+    "filter": "status = 'active'",
+    "synonyms": [
+     "live subscription",
+     "current subscription"
+    ],
+    "description": "Subscriptions that are running and being billed.",
+    "status": "governed"
+   },
+   {
+    "name": "suspended subscription",
+    "filter": "status = 'suspended'",
+    "synonyms": [
+     "suspended account",
+     "suspended for non-payment"
+    ],
+    "description": "Subscriptions suspended for non-payment: backups stopped, data kept.",
+    "status": "governed"
+   },
+   {
+    "name": "yearly subscription",
+    "filter": "billing_interval = 'yearly'",
+    "synonyms": [
+     "annual subscription",
+     "annual plan"
+    ],
+    "description": "Subscriptions paid yearly in advance.",
+    "status": "governed"
+   },
+   {
+    "name": "yearly subscription at renewal cutoff",
+    "filter": "billing_interval = 'yearly' AND status = 'active' AND renewal_date <= current_date + 30",
+    "synonyms": [
+     "about to auto-renew",
+     "renewing soon"
+    ],
+    "description": "Yearly subscriptions within 30 days of the renewal date, after which they can no longer be cancelled for that renewal.",
+    "status": "governed"
+   },
+   {
+    "name": "in data grace period",
+    "filter": "status = 'ended' AND end_date >= current_date - 30",
+    "synonyms": [
+     "downloadable data period",
+     "post-contract period"
+    ],
+    "description": "Ended subscriptions whose data is kept for 30 days for download before deletion.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "subscription_id",
+    "business_name": "Subscription ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "billing_account_id",
+    "business_name": "Billing account",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "plan_code",
+    "business_name": "Plan",
+    "type": "text",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "billing_interval",
+    "business_name": "Billing interval",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "monthly",
+     "yearly"
+    ]
+   },
+   {
+    "column": "status",
+    "business_name": "Status",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "active",
+     "suspended",
+     "cancelled",
+     "ended",
+     "terminated"
+    ]
+   },
+   {
+    "column": "renewal_date",
+    "business_name": "Renewal date",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "invoice",
+  "name": "Invoice",
+  "domain": "Billing",
+  "kind": "transaction",
+  "definition": "A bill issued to a billing account on the first of the month for the month ahead (yearly subscriptions once a year), including overage for the previous month. Payment terms are 30 days net, and an invoice is never edited, only cancelled with a credit note.",
+  "semantic_table": "billing.invoice",
+  "primary_key": "invoice_id",
+  "business_key": "invoice_number",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "bill",
+   "statement",
+   "invoice document",
+   "INV",
+   "receivable",
+   "charge"
+  ],
+  "filters": [
+   {
+    "name": "overdue invoice",
+    "filter": "status = 'open' AND due_date < current_date",
+    "synonyms": [
+     "late invoice",
+     "unpaid invoice",
+     "past due invoice",
+     "arrears"
+    ],
+    "description": "Open invoices past their due date; they carry 1.5 percent monthly late interest and enter dunning.",
+    "status": "governed"
+   },
+   {
+    "name": "paid invoice",
+    "filter": "status = 'paid'",
+    "synonyms": [
+     "settled invoice"
+    ],
+    "description": "Invoices paid in full.",
+    "status": "governed"
+   },
+   {
+    "name": "invoice due for suspension",
+    "filter": "status = 'open' AND due_date < current_date - 45",
+    "synonyms": [
+     "45 days overdue"
+    ],
+    "description": "Invoices more than 45 days past due, the point where the account is suspended.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "invoice_id",
+    "business_name": "Invoice ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "invoice_number",
+    "business_name": "Invoice number",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "billing_account_id",
+    "business_name": "Billing account",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "issue_date",
+    "business_name": "Issue date",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "due_date",
+    "business_name": "Due date",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "total_amount_eur",
+    "business_name": "Total amount (EUR)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "payment",
+  "name": "Payment",
+  "domain": "Billing",
+  "kind": "transaction",
+  "definition": "Money received from a customer against an invoice, by card, SEPA direct debit or bank transfer, including reactivation fees.",
+  "semantic_table": "billing.payment",
+  "primary_key": "payment_id",
+  "business_key": "payment_reference",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "receipt",
+   "remittance",
+   "settlement",
+   "incoming payment",
+   "transfer",
+   "direct debit"
+  ],
+  "filters": [
+   {
+    "name": "reactivation fee payment",
+    "filter": "payment_type = 'reactivation_fee'",
+    "synonyms": [
+     "reactivation fee"
+    ],
+    "description": "Payments of the 50 EUR fee for reactivating a suspended account.",
+    "status": "governed"
+   },
+   {
+    "name": "failed payment",
+    "filter": "status = 'failed'",
+    "synonyms": [
+     "bounced payment",
+     "declined payment",
+     "rejected direct debit"
+    ],
+    "description": "Payment attempts that did not succeed.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "payment_id",
+    "business_name": "Payment ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "invoice_id",
+    "business_name": "Invoice",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "paid_at",
+    "business_name": "Paid at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "amount_eur",
+    "business_name": "Amount (EUR)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "method",
+    "business_name": "Payment method",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "card",
+     "sepa_direct_debit",
+     "bank_transfer"
+    ]
+   },
+   {
+    "column": "payment_type",
+    "business_name": "Payment type",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "invoice",
+     "reactivation_fee"
+    ]
+   }
+  ]
+ },
+ {
+  "key": "credit_note",
+  "name": "Credit note",
+  "domain": "Billing",
+  "kind": "transaction",
+  "definition": "The document by which an amount is refunded or deducted from a future invoice. It also cancels incorrect invoices and carries service credits. It is recorded with ticket number, reason code and approver.",
+  "semantic_table": "billing.credit_note",
+  "primary_key": "credit_note_id",
+  "business_key": "credit_note_number",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "refund",
+   "CN",
+   "credit",
+   "credit memo",
+   "service credit note",
+   "reimbursement",
+   "invoice cancellation"
+  ],
+  "filters": [
+   {
+    "name": "credit note needing Finance Lead approval",
+    "filter": "amount_eur > 150 AND amount_eur <= 1000",
+    "synonyms": [
+     "mid-value refund"
+    ],
+    "description": "Credit notes above the support agent limit of 150 EUR and up to 1,000 EUR.",
+    "status": "governed"
+   },
+   {
+    "name": "credit note needing CFO approval",
+    "filter": "amount_eur > 1000",
+    "synonyms": [
+     "high-value refund"
+    ],
+    "description": "Credit notes above 1,000 EUR.",
+    "status": "governed"
+   },
+   {
+    "name": "service credit",
+    "filter": "reason_code = 'RC-03'",
+    "synonyms": [
+     "outage credit",
+     "SLA credit"
+    ],
+    "description": "Credit notes given for an outage.",
+    "status": "governed"
+   },
+   {
+    "name": "goodwill credit",
+    "filter": "reason_code = 'RC-04'",
+    "synonyms": [
+     "goodwill refund"
+    ],
+    "description": "Credit notes issued as goodwill.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "credit_note_id",
+    "business_name": "Credit note ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "invoice_id",
+    "business_name": "Invoice credited",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "ticket_id",
+    "business_name": "Ticket",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "amount_eur",
+    "business_name": "Amount (EUR)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "reason_code",
+    "business_name": "Reason code",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "RC-01",
+     "RC-02",
+     "RC-03",
+     "RC-04"
+    ]
+   },
+   {
+    "column": "approver_id",
+    "business_name": "Approver",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "dunning_case",
+  "name": "Dunning case",
+  "domain": "Billing",
+  "kind": "transaction",
+  "definition": "The collection process that starts when an invoice is unpaid after its due date, moving through reminders, final notice, suspension and termination.",
+  "semantic_table": "billing.dunning_case",
+  "primary_key": "dunning_case_id",
+  "business_key": "invoice_id",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "collections case",
+   "payment reminder",
+   "dunning",
+   "debt collection",
+   "suspension case",
+   "reminder"
+  ],
+  "filters": [
+   {
+    "name": "final notice sent",
+    "filter": "stage = 'final_notice'",
+    "synonyms": [
+     "day 30 notice",
+     "suspension warning"
+    ],
+    "description": "Cases where the final notice announcing suspension has been sent.",
+    "status": "governed"
+   },
+   {
+    "name": "suspended for non-payment",
+    "filter": "stage = 'suspended'",
+    "synonyms": [
+     "suspended account",
+     "account suspended"
+    ],
+    "description": "Cases where the account is suspended and not yet terminated.",
+    "status": "governed"
+   },
+   {
+    "name": "open dunning case",
+    "filter": "closed_at IS NULL",
+    "synonyms": [
+     "unresolved debt",
+     "open debt"
+    ],
+    "description": "Cases whose debt is still open.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "dunning_case_id",
+    "business_name": "Dunning case ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "invoice_id",
+    "business_name": "Invoice",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "stage",
+    "business_name": "Stage",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "reminder_1",
+     "reminder_2",
+     "final_notice",
+     "suspended",
+     "terminated",
+     "resolved"
+    ]
+   },
+   {
+    "column": "stage_date",
+    "business_name": "Stage date",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "days_past_due",
+    "business_name": "Days past due",
+    "type": "integer",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "closed_at",
+    "business_name": "Closed at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "payment_plan",
+  "name": "Payment plan",
+  "domain": "Billing",
+  "kind": "transaction",
+  "definition": "A formal arrangement agreed with Finance for a customer to pay a debt in instalments. The account is not suspended while the plan is respected.",
+  "semantic_table": "billing.payment_plan",
+  "primary_key": "payment_plan_id",
+  "business_key": "payment_plan_number",
+  "system_of_record": "Billing system",
+  "synonyms": [
+   "instalment plan",
+   "installment plan",
+   "payment arrangement",
+   "repayment plan"
+  ],
+  "filters": [
+   {
+    "name": "active payment plan",
+    "filter": "status = 'active'",
+    "synonyms": [
+     "respected payment plan",
+     "plan in good standing"
+    ],
+    "description": "Plans being respected; the customer is exempt from suspension.",
+    "status": "governed"
+   },
+   {
+    "name": "broken payment plan",
+    "filter": "status = 'broken'",
+    "synonyms": [
+     "defaulted plan"
+    ],
+    "description": "Plans not respected, so dunning resumes.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "payment_plan_id",
+    "business_key": "Payment plan ID",
+    "business_name": "Payment plan ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "customer_id",
+    "business_name": "Customer",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "agreed_on",
+    "business_name": "Agreed on",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "total_debt_eur",
+    "business_name": "Total debt (EUR)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "status",
+    "business_name": "Status",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "active",
+     "completed",
+     "broken"
+    ]
+   },
+   {
+    "column": "agreed_by",
+    "business_name": "Agreed by (Finance)",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "vault",
+  "name": "Vault",
+  "domain": "Product",
+  "kind": "master",
+  "definition": "A container of backups for a group of devices, with its own region, retention window and encryption settings.",
+  "semantic_table": "product.vault",
+  "primary_key": "vault_id",
+  "business_key": "vault_name, workspace_id",
+  "system_of_record": "Quillmont Backup Platform",
+  "synonyms": [
+   "backup vault",
+   "repository",
+   "backup container",
+   "storage vault",
+   "backup set"
+  ],
+  "filters": [
+   {
+    "name": "customer-managed key vault",
+    "filter": "key_mode = 'customer_managed'",
+    "synonyms": [
+     "BYOK vault",
+     "own-key vault"
+    ],
+    "description": "Vaults encrypted with the customer's own keys (Scale and Enterprise).",
+    "status": "governed"
+   },
+   {
+    "name": "Frankfurt vault",
+    "filter": "region = 'frankfurt'",
+    "synonyms": [
+     "FRA vault"
+    ],
+    "description": "Vaults stored in the Frankfurt region.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "vault_id",
+    "business_name": "Vault ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "workspace_id",
+    "business_name": "Workspace",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "subscription_id",
+    "business_name": "Subscription",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "region",
+    "business_name": "Region",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "frankfurt",
+     "amsterdam"
+    ]
+   },
+   {
+    "column": "retention_days",
+    "business_name": "Retention window (days)",
+    "type": "integer",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "key_mode",
+    "business_name": "Encryption key mode",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": [
+     "quillmont_managed",
+     "customer_managed"
+    ]
+   }
+  ]
+ },
+ {
+  "key": "device",
+  "name": "Device",
+  "domain": "Product",
+  "kind": "master",
+  "definition": "A server or laptop running the Quillmont Agent and linked to a vault, whose data is backed up.",
+  "semantic_table": "product.device",
+  "primary_key": "device_id",
+  "business_key": "agent_id",
+  "system_of_record": "Quillmont Backup Platform",
+  "synonyms": [
+   "server",
+   "laptop",
+   "endpoint",
+   "agent",
+   "machine",
+   "protected device",
+   "host",
+   "workstation"
+  ],
+  "filters": [
+   {
+    "name": "active device",
+    "filter": "last_backup_at >= current_timestamp - interval '7 days' AND unlinked_at IS NULL",
+    "synonyms": [
+     "backing up device",
+     "healthy device"
+    ],
+    "description": "Linked devices with a backup in the last 7 days.",
+    "status": "draft"
+   }
+  ],
+  "fields": [
+   {
+    "column": "device_id",
+    "business_name": "Device ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "vault_id",
+    "business_name": "Vault",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "hostname",
+    "business_name": "Hostname",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "operating_system",
+    "business_name": "Operating system",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "windows_server",
+     "windows_11",
+     "ubuntu",
+     "rhel",
+     "macos"
+    ]
+   },
+   {
+    "column": "agent_version",
+    "business_name": "Agent version",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "last_backup_at",
+    "business_name": "Last backup",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "enrolment_code",
+  "name": "Enrolment code",
+  "domain": "Product",
+  "kind": "transaction",
+  "definition": "A one-time code that links a newly installed agent to a vault.",
+  "semantic_table": "product.enrolment_code",
+  "primary_key": "enrolment_code_id",
+  "business_key": "code_hash",
+  "system_of_record": "Quillmont Web Console",
+  "synonyms": [
+   "enrollment code",
+   "enrolment token",
+   "activation code",
+   "registration code",
+   "pairing code"
+  ],
+  "filters": [
+   {
+    "name": "unused enrolment code",
+    "filter": "used_at IS NULL AND expires_at > current_timestamp",
+    "synonyms": [
+     "valid code",
+     "open code"
+    ],
+    "description": "Codes not yet redeemed or expired.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "enrolment_code_id",
+    "business_name": "Enrolment code ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "vault_id",
+    "business_name": "Vault",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "code_hash",
+    "business_name": "Code (hashed)",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "restricted",
+    "allowed_values": null
+   },
+   {
+    "column": "created_at",
+    "business_name": "Created at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "used_at",
+    "business_name": "Used at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "device_id",
+    "business_name": "Linked device",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "restore_point",
+  "name": "Restore point",
+  "domain": "Product",
+  "kind": "fact",
+  "definition": "The state of a device's data at one moment, which can be restored. It is deleted automatically after the retention window unless the vault is under legal hold.",
+  "semantic_table": "product.restore_point",
+  "primary_key": "restore_point_id",
+  "business_key": "device_id, created_at",
+  "system_of_record": "Quillmont Backup Platform",
+  "synonyms": [
+   "backup",
+   "snapshot",
+   "recovery point",
+   "backup version",
+   "restore snapshot",
+   "RP"
+  ],
+  "filters": [
+   {
+    "name": "expired restore point",
+    "filter": "expires_at < current_timestamp AND on_legal_hold = false",
+    "synonyms": [
+     "due for deletion",
+     "past retention"
+    ],
+    "description": "Restore points past their retention window and not held, deleted nightly.",
+    "status": "governed"
+   },
+   {
+    "name": "restore point on legal hold",
+    "filter": "on_legal_hold = true",
+    "synonyms": [
+     "held backup",
+     "protected restore point"
+    ],
+    "description": "Restore points never deleted automatically.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "restore_point_id",
+    "business_name": "Restore point ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "device_id",
+    "business_name": "Device",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "vault_id",
+    "business_name": "Vault",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "created_at",
+    "business_name": "Created at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "size_gb",
+    "business_name": "Size (GB)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "expires_at",
+    "business_name": "Expires at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "legal_hold",
+  "name": "Legal hold",
+  "domain": "Product",
+  "kind": "transaction",
+  "definition": "A setting placed on a vault by a Scale or Enterprise customer that stops the automatic deletion of its restore points until lifted.",
+  "semantic_table": "product.legal_hold",
+  "primary_key": "legal_hold_id",
+  "business_key": "vault_id, placed_at",
+  "system_of_record": "Quillmont Web Console",
+  "synonyms": [
+   "litigation hold",
+   "retention hold",
+   "deletion freeze",
+   "hold"
+  ],
+  "filters": [
+   {
+    "name": "active legal hold",
+    "filter": "lifted_at IS NULL",
+    "synonyms": [
+     "current hold",
+     "vault on hold"
+    ],
+    "description": "Holds not yet lifted.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "legal_hold_id",
+    "business_name": "Legal hold ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "vault_id",
+    "business_name": "Vault",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "placed_at",
+    "business_name": "Placed at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "placed_by_user",
+    "business_name": "Placed by",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "lifted_at",
+    "business_name": "Lifted at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "reason",
+    "business_name": "Reason",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "restricted",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "storage_usage_daily",
+  "name": "Daily storage usage",
+  "domain": "Billing",
+  "kind": "fact",
+  "definition": "Storage used by a subscription on one day. The highest daily usage in a month, compared with the included storage, determines overage.",
+  "semantic_table": "billing.storage_usage_daily",
+  "primary_key": "subscription_id, usage_date",
+  "business_key": "subscription_id, usage_date",
+  "system_of_record": "Quillmont Backup Platform",
+  "synonyms": [
+   "usage",
+   "storage consumption",
+   "metering",
+   "overage usage",
+   "GB used",
+   "peak usage"
+  ],
+  "filters": [
+   {
+    "name": "current month usage",
+    "filter": "usage_date >= date_trunc('month', current_date)",
+    "synonyms": [
+     "this month's usage",
+     "month to date"
+    ],
+    "description": "Usage rows for the running month; the monthly peak is the maximum used_gb.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "subscription_id",
+    "business_name": "Subscription",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "usage_date",
+    "business_name": "Usage date",
+    "type": "date",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "used_gb",
+    "business_name": "Storage used (GB)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "included_gb",
+    "business_name": "Included storage (GB)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "overage_gb",
+    "business_name": "Overage (GB)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "support_ticket",
+  "name": "Support ticket",
+  "domain": "Support",
+  "kind": "transaction",
+  "definition": "A request from a customer opened in the web console, by email or by phone. It covers technical problems, questions, refund requests, deletion certificate requests, SLA claims and complaints (ticket type complaint). It has a priority P1 to P3.",
+  "semantic_table": "support.ticket",
+  "primary_key": "ticket_id",
+  "business_key": "ticket_number",
+  "system_of_record": "Helpdesk",
+  "synonyms": [
+   "case",
+   "support case",
+   "incident ticket",
+   "request",
+   "issue",
+   "helpdesk ticket",
+   "complaint",
+   "escalation"
+  ],
+  "filters": [
+   {
+    "name": "complaint",
+    "filter": "ticket_type = 'complaint'",
+    "synonyms": [
+     "customer complaint",
+     "grievance",
+     "dissatisfaction"
+    ],
+    "description": "Tickets that record dissatisfaction with service, billing or conduct; acknowledged in 2 business days and kept for 3 years.",
+    "status": "governed"
+   },
+   {
+    "name": "escalated complaint",
+    "filter": "ticket_type = 'complaint' AND escalated_to_complaints_officer = true",
+    "synonyms": [
+     "complaint at Complaints Officer"
+    ],
+    "description": "Complaints where the customer did not accept the proposed resolution.",
+    "status": "governed"
+   },
+   {
+    "name": "open P1 ticket",
+    "filter": "priority = 'P1' AND status <> 'closed'",
+    "synonyms": [
+     "critical ticket",
+     "urgent ticket",
+     "priority 1 open"
+    ],
+    "description": "Unresolved priority 1 tickets.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "ticket_id",
+    "business_name": "Ticket ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "customer_id",
+    "business_name": "Customer",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "ticket_type",
+    "business_name": "Ticket type",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "technical",
+     "question",
+     "billing",
+     "refund",
+     "sla_claim",
+     "deletion_certificate",
+     "complaint"
+    ]
+   },
+   {
+    "column": "priority",
+    "business_name": "Priority",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "P1",
+     "P2",
+     "P3"
+    ]
+   },
+   {
+    "column": "status",
+    "business_name": "Status",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "open",
+     "pending_customer",
+     "resolved",
+     "closed"
+    ]
+   },
+   {
+    "column": "opened_at",
+    "business_name": "Opened at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "incident",
+  "name": "Incident",
+  "domain": "Operations",
+  "kind": "transaction",
+  "definition": "An unplanned interruption or degradation of a Quillmont service, rated SEV1 to SEV3 by the on-call incident commander. SEV1 and SEV2 get a post-incident review.",
+  "semantic_table": "operations.incident",
+  "primary_key": "incident_id",
+  "business_key": "incident_number",
+  "system_of_record": "Incident management tool",
+  "synonyms": [
+   "outage",
+   "downtime",
+   "service disruption",
+   "SEV",
+   "major incident",
+   "service interruption"
+  ],
+  "filters": [
+   {
+    "name": "major incident",
+    "filter": "severity IN ('SEV1','SEV2')",
+    "synonyms": [
+     "SEV1/2",
+     "serious outage"
+    ],
+    "description": "Incidents that require a post-incident review.",
+    "status": "governed"
+   },
+   {
+    "name": "ongoing incident",
+    "filter": "resolved_at IS NULL",
+    "synonyms": [
+     "open incident",
+     "active outage"
+    ],
+    "description": "Incidents not yet resolved.",
+    "status": "governed"
+   },
+   {
+    "name": "regional outage",
+    "filter": "severity = 'SEV1'",
+    "synonyms": [
+     "SEV1 outage",
+     "full outage"
+    ],
+    "description": "A service unavailable for all customers in a region; status page update within 60 minutes.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "incident_id",
+    "business_name": "Incident ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "severity",
+    "business_name": "Severity",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "SEV1",
+     "SEV2",
+     "SEV3"
+    ]
+   },
+   {
+    "column": "region",
+    "business_name": "Affected region",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "frankfurt",
+     "amsterdam"
+    ]
+   },
+   {
+    "column": "detected_at",
+    "business_name": "Detected at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "resolved_at",
+    "business_name": "Resolved at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "commander_id",
+    "business_name": "Incident commander",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "service_credit_claim",
+  "name": "Service credit claim",
+  "domain": "Support",
+  "kind": "transaction",
+  "definition": "A customer claim for a percentage of a month's fee when monthly availability fell below the plan commitment. It must be made through a ticket within 30 days of month end and is paid as a deduction from the next invoice.",
+  "semantic_table": "support.service_credit_claim",
+  "primary_key": "claim_id",
+  "business_key": "claim_number",
+  "system_of_record": "Helpdesk",
+  "synonyms": [
+   "SLA claim",
+   "SLA credit",
+   "downtime claim",
+   "availability credit",
+   "outage compensation"
+  ],
+  "filters": [
+   {
+    "name": "approved service credit",
+    "filter": "status = 'approved'",
+    "synonyms": [
+     "granted SLA credit"
+    ],
+    "description": "Claims accepted and applied as credit.",
+    "status": "governed"
+   },
+   {
+    "name": "claim within window",
+    "filter": "claimed_at <= period_end + interval '30 days'",
+    "synonyms": [
+     "valid claim",
+     "timely claim"
+    ],
+    "description": "Claims submitted within 30 days after the end of the affected month.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "claim_id",
+    "business_name": "Claim ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "subscription_id",
+    "business_name": "Subscription",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "ticket_id",
+    "business_name": "Ticket",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "period_end",
+    "business_name": "Period end",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "availability_pct",
+    "business_name": "Monthly availability (%)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "credit_pct",
+    "business_name": "Credit (% of monthly fee)",
+    "type": "integer",
+    "role": "measure",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "10",
+     "25",
+     "50"
+    ]
+   }
+  ]
+ },
+ {
+  "key": "deletion_certificate",
+  "name": "Deletion certificate",
+  "domain": "Security",
+  "kind": "transaction",
+  "definition": "A statement issued on request, through a support ticket, giving the date on which a customer's data was deleted from all storage.",
+  "semantic_table": "security.deletion_certificate",
+  "primary_key": "certificate_id",
+  "business_key": "certificate_number",
+  "system_of_record": "Helpdesk",
+  "synonyms": [
+   "certificate of deletion",
+   "data erasure certificate",
+   "destruction certificate",
+   "proof of deletion"
+  ],
+  "filters": [
+   {
+    "name": "issued certificate",
+    "filter": "issued_at IS NOT NULL",
+    "synonyms": [
+     "delivered certificate"
+    ],
+    "description": "Certificates already issued to the customer.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "certificate_id",
+    "business_name": "Certificate ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "customer_id",
+    "business_name": "Customer",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "ticket_id",
+    "business_name": "Request ticket",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "data_deleted_on",
+    "business_name": "Data deleted on",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "issued_at",
+    "business_name": "Issued at",
+    "type": "timestamp",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "subscription_id",
+    "business_name": "Subscription",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "employee",
+  "name": "Employee",
+  "domain": "People",
+  "kind": "master",
+  "definition": "A Quillmont staff member, such as a support agent, account manager, incident commander, Finance Lead, CFO or the Complaints Officer.",
+  "semantic_table": "people.employee",
+  "primary_key": "employee_id",
+  "business_key": "employee_number",
+  "system_of_record": "HR system",
+  "synonyms": [
+   "staff",
+   "staff member",
+   "colleague",
+   "agent",
+   "account manager",
+   "AM",
+   "support agent",
+   "manager",
+   "approver"
+  ],
+  "filters": [
+   {
+    "name": "active employee",
+    "filter": "termination_date IS NULL",
+    "synonyms": [
+     "current staff"
+    ],
+    "description": "Employees still employed.",
+    "status": "governed"
+   },
+   {
+    "name": "account manager",
+    "filter": "job_role = 'account_manager'",
+    "synonyms": [
+     "AM",
+     "named account manager"
+    ],
+    "description": "Staff assigned to Business, Scale and Enterprise customers.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "employee_id",
+    "business_name": "Employee ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "employee_number",
+    "business_name": "Employee number",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "full_name",
+    "business_name": "Name",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "job_role",
+    "business_name": "Role",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "support_agent",
+     "account_manager",
+     "finance_lead",
+     "cfo",
+     "complaints_officer",
+     "incident_commander",
+     "sales_director",
+     "other"
+    ]
+   },
+   {
+    "column": "manager_id",
+    "business_name": "Manager",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "termination_date",
+    "business_name": "Termination date",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   }
+  ]
+ },
+ {
+  "key": "expense_claim",
+  "name": "Expense claim",
+  "domain": "People",
+  "kind": "transaction",
+  "definition": "An employee's request for reimbursement of travel and work expenses, submitted with receipts within 60 days and approved by the manager (and Finance above 1,000 EUR).",
+  "semantic_table": "finance.expense_claim",
+  "primary_key": "claim_id",
+  "business_key": "claim_number",
+  "system_of_record": "Expenses tool",
+  "synonyms": [
+   "expenses",
+   "expense report",
+   "reimbursement claim",
+   "travel claim",
+   "expense"
+  ],
+  "filters": [
+   {
+    "name": "claim needing Finance approval",
+    "filter": "total_amount_eur > 1000",
+    "synonyms": [
+     "large expense claim"
+    ],
+    "description": "Claims above 1,000 EUR in one claim.",
+    "status": "governed"
+   },
+   {
+    "name": "late claim",
+    "filter": "submitted_on > expense_date + 60",
+    "synonyms": [
+     "claim past 60 days"
+    ],
+    "description": "Claims submitted more than 60 days after the expense.",
+    "status": "draft"
+   },
+   {
+    "name": "awaiting payment",
+    "filter": "status = 'approved'",
+    "synonyms": [
+     "approved unpaid expense"
+    ],
+    "description": "Approved claims not yet paid with salary.",
+    "status": "governed"
+   }
+  ],
+  "fields": [
+   {
+    "column": "claim_id",
+    "business_name": "Claim ID",
+    "type": "integer",
+    "role": "key",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "employee_id",
+    "business_name": "Employee",
+    "type": "integer",
+    "role": "foreign_key",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "expense_date",
+    "business_name": "Expense date",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "submitted_on",
+    "business_name": "Submitted on",
+    "type": "date",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": null
+   },
+   {
+    "column": "total_amount_eur",
+    "business_name": "Total amount (EUR)",
+    "type": "decimal",
+    "role": "measure",
+    "sensitivity": "confidential",
+    "allowed_values": null
+   },
+   {
+    "column": "status",
+    "business_name": "Status",
+    "type": "text",
+    "role": "attribute",
+    "sensitivity": "internal",
+    "allowed_values": [
+     "submitted",
+     "approved",
+     "rejected",
+     "paid"
+    ]
+   }
+  ]
+ }
+]
