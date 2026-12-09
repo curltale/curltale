@@ -31,8 +31,8 @@ def _topic(client, a, slug='refund-policy', **p):
 
 
 def _contradiction(new_text='A yearly plan is refundable within fourteen days.'):
-    return dict(REFUNDS, action='update', existing_slug='refund-policy', aliases=[], links=[], conflict_claim_text=C1, conflict_reason='The refund window changed from thirty to fourteen days.',
-                claims=[{'claim_text': new_text, 'claim_type': 'rule', 'source_quote': 'Yearly plans are refundable within thirty days'}])
+    return dict(REFUNDS, action='update', existing_slug='refund-policy', aliases=[], links=[],
+                claims=[{'claim_text': new_text, 'claim_type': 'rule', 'source_quote': 'Yearly plans are refundable within thirty days', 'replaces_fact': '1'}])
 
 
 def _two_sources(client, a, second):
@@ -343,8 +343,9 @@ def test_without_an_ai_model_an_approval_that_needs_the_writer_is_refused_and_on
     assert _topic(client, a)['version'] == 2
 
 
-def test_a_suspected_contradiction_the_dates_settle_is_published_not_held(client, world, gate):
-    """Step 2b: the analyzer does not see the sources' dates, so its suspicion goes to the writer, which settles it (a newer price list) without a person."""
+def test_a_fact_stated_differently_by_a_document_of_the_same_date_goes_to_the_writer_which_may_settle_it(client, world, gate):
+    """Decision 15: the same date does not settle it, so the analyzer's finding goes to the writer, which may settle it from the documents' own words
+    (a price list that says it replaces the previous one) without a person."""
     a = world['a']['id']
     f = gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])
     f.dates_settle = True
@@ -352,7 +353,7 @@ def test_a_suspected_contradiction_the_dates_settle_is_published_not_held(client
     assert client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts'] == []
     t = _topic(client, a)
     assert t['version'] == 2 and 'fourteen' in t['markdown']
-    assert 'may contradict this statement of the existing page:\n\n> ' + C1 in f.writer_inputs[-1]          # the writer was told what the analyzer suspected
+    assert 'states these statements of the existing page differently:\n\n> ' + C1 in f.writer_inputs[-1]          # the writer was told what the analyzer found
 
 
 def test_an_update_that_drops_another_sources_fact_is_held_and_approving_it_withdraws_the_fact(client, world, gate, monkeypatch):
@@ -394,3 +395,37 @@ def test_the_health_check_names_a_verified_fact_its_page_does_not_state(client, 
     topics.store_version(row['collection_id'], row['id'], '\n'.join(l for l in page.splitlines() if 'monthly plan' not in l.lower()), 'a rewrite that lost a fact')
     found = [f for f in health.run(a) if f['kind'] == 'fact_not_on_page']
     assert len(found) == 1 and found[0]['topic'] == 'refund-policy' and 'A monthly plan ends with the billing period.' in found[0]['message']
+
+
+
+
+def test_a_newer_document_replaces_a_fact_without_holding_the_page(client, world, gate):
+    """Record 0000, decision 15: the analyzer names the fact a claim states differently; the documents' own dates decide. The newer one's fact is
+    current, the older one is superseded and points to it, and the page need not keep it (no missing-facts hold)."""
+    a = world['a']['id']
+    f = gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])
+    f.dates = ['2025-01-01', '2026-03-01']
+    _two_sources(client, a, None)
+    assert client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts'] == []
+    t = _topic(client, a)
+    texts = {c['n']: c['text'] for c in t['claims']}
+    assert t['version'] == 2 and 1 not in texts and 'fourteen days' in texts[3]
+    assert 'This source is newer than the documents behind these facts' in f.writer_inputs[-1] and C1 in f.writer_inputs[-1]
+    with db.conn() as c:
+        rows = {r['n']: r for r in c.execute("SELECT id, n, status, replaces FROM library.claim WHERE topic_id=(SELECT id FROM library.topic WHERE slug='refund-policy')").fetchall()}
+        dates = [r['doc_date'].isoformat() for r in c.execute('SELECT doc_date FROM library.source WHERE collection_id=%s ORDER BY created_at', (a,)).fetchall()]
+    assert rows[1]['status'] == 'superseded' and rows[3]['replaces'] == rows[1]['id'] and dates == ['2025-01-01', '2026-03-01']
+
+
+def test_an_older_document_does_not_replace_a_newer_fact_its_claim_is_history_at_once(client, world, gate):
+    a = world['a']['id']
+    f = gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])
+    f.dates = ['2026-03-01', '2025-01-01']
+    _two_sources(client, a, None)
+    assert client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts'] == []
+    t = _topic(client, a)
+    assert C1 in [c['text'] for c in t['claims']] and not any('fourteen' in c['text'] for c in t['claims'])
+    assert 'a newer document already states it differently' in f.writer_inputs[-1] and 'fourteen' not in f.writer_inputs[-1].split('Topic candidate JSON:', 1)[1].split('Verified source wiki', 1)[0]
+    with db.conn() as c:
+        st = c.execute("SELECT status FROM library.claim WHERE text LIKE '%%fourteen%%'").fetchone()['status']
+    assert st == 'superseded'

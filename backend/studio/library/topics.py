@@ -9,6 +9,7 @@ identity vector is rebuilt from its claims; typed links are embedded too (see in
 
 Stricter than the analyzer's own output: a claim whose quote is not in the wiki is dropped (it is never given the summary as a quote); an existing page is
 extended even when the analyzer says "create"; everything happens inside one collection (tools, searches and writes all carry its id)."""
+import datetime
 import json
 import re
 from pathlib import Path
@@ -64,11 +65,42 @@ def unstated(page, claims):
 
 def kept_claims(c, tid, sid=None):
     """The active claims of a topic that a new version must still state: those some other source supports (a source's own earlier claims may go
-    when it changes)."""
+    when it changes), unless a newer document's claim replaces them (decision 15)."""
     return [dict(r) for r in c.execute(
         "SELECT cl.n, cl.text, string_agg(cs.quote, E'\n') AS quote FROM library.claim cl JOIN library.claim_source cs ON cs.claim_id=cl.id "
         "WHERE cl.topic_id=%s AND cl.status='active' AND EXISTS (SELECT 1 FROM library.claim_source o WHERE o.claim_id=cl.id AND o.source_id IS DISTINCT FROM %s) "
+        "AND NOT EXISTS (SELECT 1 FROM library.claim r WHERE r.replaces=cl.id AND r.status IN ('active','pending')) "
         "GROUP BY cl.n, cl.text ORDER BY cl.n", (tid, sid)).fetchall()]
+
+
+def weigh_replacements(c, tid, sid, claims, doc_date):
+    """The facts of a topic the analyzer says these claims state differently (`replaces`, a fact number), weighed by the documents' dates
+    (decision 15). A claim from a newer document replaces the fact (the claim gets `replaces_id`); a claim from an older one is outdated; the same
+    date is unsettled. A fact only this source supported is left to the source's own new version. -> (replaced facts, [(outdated claim, the
+    fact)], unsettled facts)."""
+    replaced, outdated, unsettled = [], [], []
+    for cl in claims:
+        if cl.get('replaces') is None:
+            continue
+        old = c.execute("SELECT cl.id, cl.n, cl.text, max(coalesce(s.doc_date, s.version_at::date, s.created_at::date)) AS at FROM library.claim cl "
+                        "JOIN library.claim_source cs ON cs.claim_id=cl.id JOIN library.source s ON s.id=cs.source_id "
+                        "WHERE cl.topic_id=%s AND cl.n=%s AND cl.status='active' AND cs.source_id<>%s GROUP BY cl.id, cl.n, cl.text", (tid, cl['replaces'], sid)).fetchone()
+        if not old or norm(old['text']) == norm(cl['text']):
+            continue
+        if doc_date > old['at']:
+            cl['replaces_id'] = old['id']
+            replaced.append(dict(old))
+        elif doc_date < old['at']:
+            outdated.append((cl, dict(old)))
+        else:
+            unsettled.append(dict(old))
+    return replaced, outdated, unsettled
+
+
+def apply_replacements(c, tid):
+    """Supersede the facts of a topic that an active claim replaces."""
+    c.execute("UPDATE library.claim o SET status='superseded', superseded_at=now() FROM library.claim n "
+              "WHERE n.topic_id=%s AND n.status='active' AND n.replaces=o.id AND o.status='active'", (tid,))
 
 
 def missing_text(claims):
@@ -144,7 +176,7 @@ WRITER_TOOLS = [
                                                                                       'limit': {'type': 'integer', 'description': 'Maximum results (1-8). Defaults to 5.', 'default': 5}}, 'required': ['query']}}},
     {'type': 'function', 'function': {'name': 'get_source_wiki', 'description': 'Fetch the full approved wiki markdown for a source by its source_id. Use this after search_source_wikis to read a relevant source in full.',
                                       'parameters': {'type': 'object', 'properties': {'source_id': {'type': 'string', 'description': 'Source ID as returned by search_source_wikis.'}}, 'required': ['source_id']}}},
-    {'type': 'function', 'function': {'name': 'flag_conflict', 'description': 'Report a disagreement between sources that the dates do not settle (sources added close together with no date of their own that settles it, an older source that is more specific or authoritative, or a real disagreement rather than an update). Only for two statements about the same thing that cannot both be true; never to say there is no conflict. The page is then held for a person to decide. Write the page without mentioning the disagreement.',
+    {'type': 'function', 'function': {'name': 'flag_conflict', 'description': 'Report a disagreement between sources that the dates do not settle (sources dated close together, an older source that is more specific or authoritative, or a real disagreement rather than an update). Only for two statements about the same thing that cannot both be true; never to say there is no conflict. The page is then held for a person to decide. Write the page without mentioning the disagreement.',
                                       'parameters': {'type': 'object', 'properties': {'statements': {'type': 'array', 'minItems': 2, 'description': 'The statements that cannot both be true, each with the source it comes from.',
                                                                                                      'items': {'type': 'object', 'properties': {'statement': {'type': 'string'}, 'source_id': {'type': 'string'}}, 'required': ['statement', 'source_id']}},
                                                                                       'reason': {'type': 'string', 'description': 'One sentence: why the dates do not settle it.'}}, 'required': ['statements', 'reason']}}}
@@ -163,24 +195,29 @@ class TopicTools:
             return json.dumps({'topics': [{'slug': h['slug'], 'title': h['title'], 'topic_type': h['topic_type'], 'summary': h['summary'], 'score': h['similarity']} for h in hits]})
         if name == 'get_topic':
             t = find(self.cid, str(args.get('slug', '')))
-            return json.dumps({'slug': t['slug'], 'title': t['title'], 'topic_type': t['topic_type'], 'summary': t['summary'], 'markdown': current_markdown(t['id'])} if t else {'error': f"topic not found: {args.get('slug', '')}"})
+            if not t:
+                return json.dumps({'error': f"topic not found: {args.get('slug', '')}"})
+            with conn() as c:
+                facts = [{'n': r['n'], 'text': r['text']} for r in c.execute("SELECT n, text FROM library.claim WHERE topic_id=%s AND status='active' ORDER BY n", (t['id'],)).fetchall()]
+            return json.dumps({'slug': t['slug'], 'title': t['title'], 'topic_type': t['topic_type'], 'summary': t['summary'], 'markdown': current_markdown(t['id']), 'facts': facts})
         raise ValueError(f'unknown tool {name}')
 
 
 def added_dates(cid, ids):
-    """{source id: the day its current version was added} for the given ids (those that exist): a document replaced with a new version, or a web page
-    whose content changed at a refresh, is dated by that version, so the writers count what it says now as the newest evidence."""
+    """{source id: its date} for the given ids (those that exist): the date the document states for itself (decision 15), else the day its current
+    version was added: a document replaced with a new version, or a web page whose content changed at a refresh, is dated by that version, so the
+    writers count what it says now as the newest evidence."""
     ids = sorted({str(i) for i in ids if i})
     if not ids:
         return {}
     with conn() as c:
-        return {str(r['id']): r['at'].date().isoformat() for r in c.execute('SELECT id, coalesce(version_at, created_at) AS at FROM library.source WHERE collection_id=%s AND id::text = ANY(%s)', (cid, ids)).fetchall()}
+        return {str(r['id']): r['at'].isoformat() for r in c.execute('SELECT id, coalesce(doc_date, version_at::date, created_at::date) AS at FROM library.source WHERE collection_id=%s AND id::text = ANY(%s)', (cid, ids)).fetchall()}
 
 
 def cited_dates_block(cid, markdown):
-    """The sources a page cites, with the day each was added: how the writer tells newer evidence from older."""
+    """The sources a page cites, with each one's date: how the writer tells newer evidence from older."""
     d = added_dates(cid, CITATION.findall(markdown or ''))
-    return '\n'.join(f'- `[source: {k}]` added {v}' for k, v in sorted(d.items(), key=lambda x: x[1])) if d else ''
+    return '\n'.join(f'- `[source: {k}]` dated {v}' for k, v in sorted(d.items(), key=lambda x: x[1])) if d else ''
 
 
 _NO_CONFLICT = re.compile(r'\bno (?:real |actual |genuine )?(?:conflict|contradiction|disagreement)|placeholder|not applicable|\bn/?a\b', re.I)
@@ -233,7 +270,7 @@ class TopicWriterTools(TopicTools):
                     break
             dates = added_dates(self.cid, [o['source_id'] for o in out])
             for o in out:
-                o['added'] = dates.get(o['source_id'], '')
+                o['dated'] = dates.get(o['source_id'], '')
             return json.dumps({'sources': out})
         if name == 'get_source_wiki':
             sid = str(args.get('source_id', '')).strip()
@@ -248,7 +285,7 @@ class TopicWriterTools(TopicTools):
                 return json.dumps({'error': f'no approved wiki found for source: {sid}'})
             with conn() as c:
                 r = c.execute('SELECT name, title FROM library.source WHERE id=%s AND collection_id=%s', (sid, self.cid)).fetchone()
-            return json.dumps({'source_id': sid, 'title': (r['title'] or r['name']) if r else '', 'added': added_dates(self.cid, [sid]).get(sid, ''), 'markdown': md})
+            return json.dumps({'source_id': sid, 'title': (r['title'] or r['name']) if r else '', 'dated': added_dates(self.cid, [sid]).get(sid, ''), 'markdown': md})
         return super().__call__(name, args)
 
 
@@ -334,12 +371,13 @@ def normalize(data, markdown, fallback_title='Knowledge Topic'):
             if not text or not quote or norm(quote) not in page or norm(text) in seen:
                 continue                                                                  # a claim that cannot be traced to the wiki is dropped
             seen.add(norm(text))
-            claims.append({'text': text[:1000], 'kind': cl.get('claim_type') if cl.get('claim_type') in KINDS else 'fact', 'quote': quote[:1000]})
+            rf = str(cl.get('replaces_fact') or '').strip().lstrip('#c')
+            claims.append({'text': text[:1000], 'kind': cl.get('claim_type') if cl.get('claim_type') in KINDS else 'fact', 'quote': quote[:1000],
+                           **({'replaces': int(rf)} if rf.isdigit() else {})})
         topics.append({'title': title[:160], 'slug': slugify(t.get('slug') or title), 'action': t.get('action') if t.get('action') in ('create', 'update', 'complement') else 'create',
                        'existing_slug': str(t.get('existing_slug') or '').strip()[:120], 'topic_type': str(t.get('topic_type') or 'Topic').strip()[:80] or 'Topic',
                        'fallback': str(t.get('topic_type_fallback') or '').strip()[:80], 'summary': summary[:900],
                        'aliases': [str(a).strip()[:160] for a in (t.get('aliases') or []) if str(a).strip()][:20], 'claims': claims,
-                       'conflict_claim_text': str(t.get('conflict_claim_text') or '').strip()[:1000], 'conflict_reason': str(t.get('conflict_reason') or '').strip()[:500],
                        'model_links': [m for m in t.get('model_links') or [] if isinstance(m, dict)][:12],
                        'links': [{'target': str(l.get('target_title', '')).strip()[:160], 'relation': str(l.get('relation_type') or 'related_to').strip()[:80] or 'related_to', 'context': str(l.get('context') or '')[:500]}
                                  for l in (t.get('links') or []) if isinstance(l, dict) and str(l.get('target_title', '')).strip()][:20]})
@@ -353,6 +391,43 @@ def normalize(data, markdown, fallback_title='Knowledge Topic'):
         if isinstance(p, dict) and p.get('kind') in ('topic_type', 'relation_type') and str(p.get('name', '')).strip():
             proposals.append({'kind': p['kind'], 'name': str(p['name']).strip()[:80], 'description': str(p.get('description') or '')[:500], 'reason': str(p.get('reason') or '')[:1000]})
     return {'topics': topics, 'proposals': proposals[:20]}
+
+
+DATE_PAGE_CHARS = 6000                                  # a document states its own date near its start (title, header, first lines)
+
+
+def read_document_date(cid, sid, force=False):
+    """The date the document states for itself (decision 15 of record 0000), read once per approved source page version, as soon as the page is
+    approved: every document then has its date before any topic work uses it, whatever order the documents are processed in. Stored in
+    library.source.doc_date (NULL: it states none). -> the date or None."""
+    ver, md = index.approved_wiki(cid, sid)
+    if md is None:
+        return None
+    with conn() as c:
+        row = c.execute("SELECT doc_date, stats->>'date_read' AS read FROM library.source WHERE id=%s", (sid,)).fetchone()
+    if not row or (not force and row['read'] == str(ver)):
+        return row['doc_date'] if row else None
+    try:
+        text = llm.chat([{'role': 'system', 'content': (PROMPTS / 'document_date.md').read_text()},
+                         {'role': 'user', 'content': md[:DATE_PAGE_CHARS]}], role='analyzer', max_tokens=200, temperature=0)
+        data = wiki._json_object(text)
+        day = _iso_date(data.get('document_date')) if isinstance(data, dict) else None
+    except Exception:                                                                  # no date is a safe answer: the day it was added counts instead
+        return row['doc_date']
+    with conn() as c:
+        c.execute("UPDATE library.source SET doc_date=%s, stats = coalesce(stats, '{}'::jsonb) || jsonb_build_object('date_read', %s::text) WHERE id=%s", (day, str(ver), sid))
+    return day
+
+
+def _iso_date(value):
+    """A date the analyzer read as YYYY-MM-DD (or YYYY-MM, YYYY), or None."""
+    m = re.fullmatch(r'\s*(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?\s*', str(value or ''))
+    if not m:
+        return None
+    try:
+        return datetime.date(int(m[1]), int(m[2] or 1), int(m[3] or 1))
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------- writing topic pages
@@ -383,29 +458,38 @@ def write_checked(cid, sid, topic, source_markdown, existing_markdown, keep, **k
     return md, lost
 
 
-def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='', old_claims=None, flags=None, strict=False, suspect=None, must_state=None):
+def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='', old_claims=None, flags=None, strict=False, suspect=None, must_state=None,
+                         replaced=None, outdated=None):
     """The topic page, written (or amended) from the candidate and the full verified source wiki, with tools to read related topics and other approved
     source wikis of the collection. Output that is not a Markdown page falls back to a plain page built from the candidate. Disagreements the writer
-    reports with flag_conflict are appended to `flags` (a list) when one is given. `suspect`: a statement of the existing page the analyzer thought
-    the new evidence contradicts (the writer, who sees the dates, decides). `must_state`: verified facts a first attempt left out."""
+    reports with flag_conflict are appended to `flags` (a list) when one is given. `suspect`: statements of the existing page the new evidence states
+    differently with the same date (the writer decides). `must_state`: verified facts a first attempt left out. `replaced`: facts of the existing
+    page this newer source replaces; `outdated`: statements of this source a newer document already replaced (decision 15)."""
     parts = []
     if existing_markdown:
         parts.append(f'Existing topic page (enrich and amend this — do not drop cited facts unless the new evidence supersedes them):\n\n{existing_markdown}\n\n---')
         cited = cited_dates_block(cid, existing_markdown)
         if cited:
-            parts.append(f'Sources cited on the existing page, with the day each was added to the collection:\n\n{cited}\n\n---')
+            parts.append(f'Sources cited on the existing page, with the date of each:\n\n{cited}\n\n---')
     if old_claims:
         block = '\n'.join(f"- claim: {c['text']}\n  quote: {c.get('quote') or '(no quote)'}" for c in old_claims)
         parts.append(f'Claims from the previous version of this source that are being replaced (for context on what changed):\n\n{block}\n\n---')
     if suspect and suspect.get('text'):
-        parts.append('The analysis of this source noted that it may contradict this statement of the existing page:\n\n'
+        parts.append('The analysis of this source noted that it states these statements of the existing page differently:\n\n'
                      f"> {suspect['text']}\n\n" + (f"Its note: {suspect['reason']}\n\n" if suspect.get('reason') else '')
-                     + 'Decide with "Newer and older evidence": when the dates settle it, write the current statement; call flag_conflict only when they do not.\n\n---')
+                     + 'Both documents carry the same date. Decide with "Newer and older evidence": when the documents\' own words settle it, write the current '
+                     'statement; call flag_conflict only when they do not.\n\n---')
+    if replaced:
+        parts.append('This source is newer than the documents behind these facts of the existing page, and states them differently. Write the new '
+                     'value and leave these out of the page (the knowledge base keeps them as history):\n\n' + '\n'.join(f'- {x}' for x in replaced) + '\n\n---')
+    if outdated:
+        parts.append('This source also states the following, but a newer document already states it differently. Do not write these '
+                     '(the knowledge base keeps them as history):\n\n' + '\n'.join(f'- {x}' for x in outdated) + '\n\n---')
     if must_state:
         parts.append('A first version of this page left out these verified facts. State each of them, unless the new source evidence replaces it:\n\n'
                      + '\n'.join(f"- {c['text']}" for c in must_state) + '\n\n---')
     added = added_dates(cid, [sid]).get(str(sid), '') if sid else ''
-    parts.append(f"Source id: {sid}" + (f" (added {added}, the newest evidence here unless a source above was added later)" if added else '') + f"\n\nTopic candidate JSON:\n{json.dumps(_candidate_json(topic), indent=2, ensure_ascii=False)}\n\nVerified source wiki evidence:\n\n{source_markdown}")
+    parts.append(f"Source id: {sid}" + (f" (dated {added}, the newest evidence here unless a source above is dated later)" if added else '') + f"\n\nTopic candidate JSON:\n{json.dumps(_candidate_json(topic), indent=2, ensure_ascii=False)}\n\nVerified source wiki evidence:\n\n{source_markdown}")
     system = (PROMPTS / 'topic_writer.md').read_text().replace('{{title}}', topic['title']).replace('{{type_template}}', _template(cid, topic.get('topic_type') or ''))
     msgs = [{'role': 'system', 'content': system}, {'role': 'user', 'content': '\n\n'.join(parts)}]
     tools = TopicWriterTools(cid, sid)
@@ -439,7 +523,7 @@ def surgical_rewrite(cid, tid, superseded, current_sid=None, missing_sources=(),
                  + '\n'.join(f'- `[source: {s}]`' for s in missing_sources))
     cited = cited_dates_block(cid, md)
     if cited:
-        user += f'\n\n---\n\nSources cited on this page that still exist, with the day each was added to the collection:\n\n{cited}'
+        user += f'\n\n---\n\nSources cited on this page that still exist, with the date of each:\n\n{cited}'
     msgs = [{'role': 'system', 'content': (PROMPTS / 'topic_surgical.md').read_text()}, {'role': 'user', 'content': user}]
     tools = TopicWriterTools(cid, current_sid)
     text, _ = llm.chat_tools(msgs, WRITER_TOOLS, tools, role='topic_writer', max_rounds=12, max_tokens=12000, temperature=0)
@@ -497,11 +581,14 @@ def insert_claims(c, cid, tid, sid, wiki_version, claims, status='active'):
         if hit:
             claim_id, n = hit['id'], hit['n']
             if hit['status'] != 'active':
-                c.execute('UPDATE library.claim SET status=%s, superseded_at=NULL, kind=%s WHERE id=%s', (status, cl['kind'], claim_id))
+                c.execute("UPDATE library.claim SET status=%s, superseded_at=CASE WHEN %s='superseded' THEN now() END, kind=%s WHERE id=%s", (status, status, cl['kind'], claim_id))
+            if cl.get('replaces_id'):
+                c.execute('UPDATE library.claim SET replaces=%s WHERE id=%s', (cl['replaces_id'], claim_id))
             c.execute('DELETE FROM library.claim_source WHERE claim_id=%s AND source_id=%s', (claim_id, sid))
         else:
             n = c.execute('SELECT coalesce(max(n),0)+1 AS n FROM library.claim WHERE topic_id=%s', (tid,)).fetchone()['n']
-            claim_id = c.execute('INSERT INTO library.claim (collection_id,topic_id,n,text,kind,status) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id', (cid, tid, n, cl['text'], cl['kind'], status)).fetchone()['id']
+            claim_id = c.execute("INSERT INTO library.claim (collection_id,topic_id,n,text,kind,status,replaces,superseded_at) VALUES (%s,%s,%s,%s,%s,%s,%s,CASE WHEN %s='superseded' THEN now() END) RETURNING id",
+                                 (cid, tid, n, cl['text'], cl['kind'], status, cl.get('replaces_id'), status)).fetchone()['id']
             existing[norm(cl['text'])] = {'id': claim_id, 'n': n, 'status': status}
         c.execute('INSERT INTO library.claim_source (collection_id,claim_id,source_id,quote,wiki_version,wiki_chunk) VALUES (%s,%s,%s,%s,%s,%s)',
                   (cid, claim_id, sid, cl['quote'], wiki_version, index.quote_place(cid, sid, wiki_version, cl['quote']) if wiki_version else None))
@@ -568,6 +655,9 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
                               (sid, cid)).fetchall()
         prev_topics = {str(r['topic_id']) for r in c.execute('SELECT topic_id FROM library.topic_source WHERE source_id=%s AND collection_id=%s', (sid, cid)).fetchall()}
     analysis = normalize(analyze(cid, markdown, title, previous=[dict(r) for r in prev_rows]), markdown, title or 'Knowledge Topic')
+    read_document_date(cid, sid)                                                      # read when the page was approved; read now if it was not (decision 15)
+    with conn() as c:
+        doc_date = c.execute('SELECT coalesce(doc_date, version_at::date, created_at::date) AS at FROM library.source WHERE id=%s', (sid,)).fetchone()['at']
     created, updated, held_list, by_title, touched, held_titles, new_topics = [], [], [], {}, [], set(), set()
     v = vocab.get(cid)
     approved_t = {r['name'] for r in v['topic_types'] if r['status'] == 'approved'}
@@ -591,14 +681,16 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
         target = find(cid, t['existing_slug'], drafts=True) if t['existing_slug'] else None
         target = target or find(cid, t['slug'], drafts=True) or find(cid, t['title'], drafts=True)
         # --- the review gate: a contradiction of the existing page, or a new topic that is probably an existing one
-        # The analyzer's suspected contradiction does not hold the page by itself: it does not see the sources' dates. It is passed to the writer,
-        # which does, and which holds the page (flag_conflict) only when the dates do not settle it.
-        conflict, suspect, suspect_n = None, None, None
+        # The facts the analyzer says this source states differently are weighed by the documents' dates (decision 15): the newer document's fact is
+        # current and the older one is superseded; the same date goes to the writer, which holds the page (flag_conflict) when it cannot settle it.
+        conflict, suspect, suspect_n, replaced, outdated = None, None, None, [], []
         if target:
-            if t['conflict_claim_text']:
-                with conn() as c:
-                    hit = next((r for r in c.execute("SELECT n, text FROM library.claim WHERE topic_id=%s AND status='active'", (target['id'],)).fetchall() if norm(r['text']) == norm(t['conflict_claim_text'])), None)
-                suspect, suspect_n = {'text': t['conflict_claim_text'], 'reason': t['conflict_reason']}, (hit['n'] if hit else None)
+            with conn() as c:
+                replaced, outdated, unsettled = weigh_replacements(c, target['id'], sid, t['claims'], doc_date)
+            if outdated:                                                               # a newer document already says otherwise: kept as history only
+                t = {**t, 'claims': [cl for cl in t['claims'] if not any(cl is o for o, _ in outdated)]}
+            if unsettled:
+                suspect, suspect_n = {'text': ' / '.join(u['text'] for u in unsettled), 'reason': 'this source states it differently, and the documents carry the same date'}, unsettled[0]['n']
         else:
             dup, sim = nearest(cid, t['title'], t['aliases'], t['summary'], t['claims'])
             if dup and sim >= threshold:
@@ -619,11 +711,14 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
                 c.execute('INSERT INTO library.topic_alias (collection_id,topic_id,alias) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING', (cid, tid, a))
             old_claims = active_claims_from_source(c, tid, sid) if existing_md else []
             keep = kept_claims(c, tid, sid) if existing_md else []                     # what other sources support must still be on the page
+        gone_ns = {r['n'] for r in replaced}
+        keep = [x for x in keep if x['n'] not in gone_ns]                              # ...except what a newer document replaced
         flags = []
         known = {norm(x['text']) for x in keep}
         keep += [{'n': None, 'text': cl['text'], 'quote': cl['quote']} for cl in t['claims'] if norm(cl['text']) not in known]
         md, lost = write_checked(cid, sid, {**t, 'slug': slug, 'topic_type': stored_type}, markdown, existing_md, keep,
-                                 old_claims=[dict(x) for x in old_claims] or None, flags=flags, suspect=suspect)
+                                 old_claims=[dict(x) for x in old_claims] or None, flags=flags, suspect=suspect,
+                                 replaced=[r['text'] for r in replaced] or None, outdated=[o['text'] for o, _ in outdated] or None)
         if flags:                                                                      # the writer found a disagreement the dates do not settle: a person decides
             text = flag_text(flags)
             conflict = {**conflict, 'text': f"{conflict['text']} {text}"} if conflict else {'kind': 'contradiction', 'n': suspect_n, 'dup': None, 'text': text}
@@ -644,6 +739,10 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
                           (cid, tid, sid, wiki_version))
                 supersede_from_source(c, tid, sid)
             insert_claims(c, cid, tid, sid, wiki_version, t['claims'], 'pending' if held else 'active')
+            if outdated:
+                insert_claims(c, cid, tid, sid, wiki_version, [o for o, _ in outdated], 'superseded')
+            if not held:
+                apply_replacements(c, tid)
             if held:
                 c.execute('INSERT INTO library.topic_conflict (collection_id,topic_id,version,base_version,kind,description,contradicts_n,duplicate_of,source_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
                           (cid, tid, ver, base, conflict['kind'], conflict['text'][:1000], conflict['n'], conflict['dup'], sid))
@@ -801,6 +900,7 @@ def approve(cid, conflict_id, user):
             c.execute("UPDATE library.claim SET status='superseded', superseded_at=now() WHERE topic_id=%s AND status='active' AND id IN (SELECT claim_id FROM library.claim_source WHERE source_id=%s) AND NOT (id = ANY(%s))",
                       (tid, sid, [p['id'] for p in pending]))
         c.execute("UPDATE library.claim SET status='active' WHERE id = ANY(%s)", ([p['id'] for p in pending],))
+        apply_replacements(c, tid)
         if k['contradicts_n'] is not None:
             c.execute("UPDATE library.claim SET status='superseded', superseded_at=now() WHERE topic_id=%s AND n=%s", (tid, k['contradicts_n']))
         if gone:

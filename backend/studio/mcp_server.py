@@ -68,7 +68,10 @@ not always a no). `answerable` true is a hint, not a verdict: it means the pages
 answering, check that a returned passage states the fact (more carefully with `confidence` low). Each topic comes with its summary, its `outline` of
 headings and the `passage` the question matched; when the passage does not settle it, read the section that should (`library_topic` with `section`, a
 heading of the outline) or the whole page before saying the documents do not state it. Base the answer on what the tools returned; for the exact quote of a fact use `library_topic_claims`; for a detail a page lacks use `library_source_search` / `library_source`. Never guess
-slugs: use only those the tools returned. If topics conflict, say so first. Results are grouped by collection and never mixed. Every collection is
+slugs: use only those the tools returned. If topics conflict, say so first. Pages state what is current; facts a newer document replaced are history,
+returned only with `include_history=true` (on every document tool): use it when the question is about the past or what changed. `earlier_facts` on a
+topic counts them; `earlier_facts_match` on an unanswerable result means the documents no longer state it: say that, not that they never covered it.
+Results are grouped by collection and never mixed. Every collection is
 `public` (may be shared with customers) or `internal` (for your own understanding: never quote it or refer to it when talking with customers);
 that tag is on every result, obey it.
 
@@ -258,7 +261,8 @@ def documents_question(question: str) -> str:
             "Call library_context with the question. If answerable is false, say the documents do not cover it (after one retry with describe or "
             "library_search if the question used a company word); never answer from your own knowledge. If not_in_documents names something, say the "
             "documents do not mention it. answerable true only means the pages are about the question: check that a passage states the fact before giving it (library_topic with a section of the outline reads more of a page), and if none does, say the documents do not state it. Base the answer on the returned passages and pages, "
-            "use library_topic_claims for exact quotes and library_source for a missing detail. Cite topics by title, say if sources conflict, and "
+            "use library_topic_claims for exact quotes and library_source for a missing detail. For the past or what changed, ask with include_history=true; "
+            "if earlier_facts_match is set, the documents no longer state it. Cite topics by title, say if sources conflict, and "
             "obey each collection's usage tag: never quote an internal collection to a customer.")
 
 

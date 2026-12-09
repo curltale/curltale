@@ -453,3 +453,52 @@ def test_the_evidence_is_the_matched_passage_with_its_neighbours_cut_from_the_pa
     title, sec = agent._section('# A\n\nx\n\n## B\n\nb text\n\n### B1\n\nb1\n\n## C\n\nc', 'b')
     assert title == 'B' and sec == '## B\n\nb text\n\n### B1\n\nb1'
     assert agent._outline('# A\n\n## B\n\n### B1') == ['A', '  B', '    B1']
+
+
+def test_pages_give_what_is_current_and_earlier_facts_come_only_with_include_history(client, library, monkeypatch):
+    """Record 0000, decision 15: a fact a newer document replaced is history, counted on its topic and returned only with the flag; a fact of a
+    deleted document is never shown again; when only earlier facts match a question, it is not answerable and the response says so."""
+    tok, col = library['toks']['a'], f'Alpha {MARK_A}'
+    with db.conn() as c:
+        t = c.execute("SELECT id, collection_id FROM library.topic WHERE slug='refund-policy'").fetchone()
+        src = c.execute("SELECT id FROM library.source WHERE name='a.md'").fetchone()['id']
+        old = c.execute("INSERT INTO library.claim (collection_id,topic_id,n,text,kind,status,superseded_at) VALUES (%s,%s,90,'A yearly plan was refundable within sixty days.','rule','superseded',now()) RETURNING id",
+                        (t['collection_id'], t['id'])).fetchone()['id']
+        c.execute("INSERT INTO library.claim_source (collection_id,claim_id,source_id,quote) VALUES (%s,%s,%s,'sixty days')", (t['collection_id'], old, src))
+        c.execute("UPDATE library.claim SET replaces=%s WHERE topic_id=%s AND n=1", (old, t['id']))
+        gone = c.execute("INSERT INTO library.claim (collection_id,topic_id,n,text,kind,status,superseded_at) VALUES (%s,%s,91,'Refunds were paid by cheque.','fact','superseded',now()) RETURNING id",
+                         (t['collection_id'], t['id'])).fetchone()['id']
+        c.execute("INSERT INTO library.claim_source (collection_id,claim_id,source_id,quote) VALUES (%s,%s,NULL,'cheque')", (t['collection_id'], gone))   # its document was deleted
+    q = 'refund thirty days'
+    ctx = mcp_call(client, tok, 'library_context', {'query': q})
+    top = next(x for x in ctx['results'][0]['topics'] if x['topic'] == 'refund-policy')
+    assert top['earlier_facts'] == 1 and 'history' not in top and 'sixty' not in json.dumps(ctx)                 # a pointer, not the content
+    full = next(x for x in mcp_call(client, tok, 'library_context', {'query': q, 'include_history': True})['results'][0]['topics'] if x['topic'] == 'refund-policy')
+    h = full['history']
+    assert [x['fact'] for x in h] == ['A yearly plan was refundable within sixty days.'] and h[0]['quote'] == 'sixty days' and h[0]['source'] == 'a.md'
+    assert h[0]['replaced_by'] == 'A yearly plan is refundable within thirty days.' and h[0]['no_longer_current_since'] and 'earlier_facts' not in full
+    assert 'cheque' not in json.dumps(full)                                                                      # a deleted document's fact is gone for good
+    tp = mcp_call(client, tok, 'library_topic', {'collection': col, 'topic': 'refund-policy'})
+    assert tp['earlier_facts'] == 1 and 'history' not in tp
+    assert mcp_call(client, tok, 'library_topic', {'collection': col, 'topic': 'refund-policy', 'include_history': True})['history'][0]['fact'].endswith('sixty days.')
+    cl = mcp_call(client, tok, 'library_topic_claims', {'collection': col, 'topic': 'refund-policy'})
+    assert 'sixty' not in json.dumps(cl['claims']) and cl['earlier_facts'] == 1
+    assert len(mcp_call(client, tok, 'library_topic_claims', {'collection': col, 'topic': 'refund-policy', 'include_history': True})['history']) == 1
+    s = mcp_call(client, tok, 'library_search', {'query': q})['results'][0]['topics']
+    assert next(x for x in s if x['topic'] == 'refund-policy')['earlier_facts'] == 1
+    tr = mcp_call(client, tok, 'library_traverse', {'collection': col, 'topic': 'premium-plan', 'include_history': True})
+    assert next(x for x in tr['topics'] if x['topic'] == 'refund-policy')['history'][0]['fact'].endswith('sixty days.')
+    assert 'history' not in next(x for x in tr['topics'] if x['topic'] == 'premium-plan')
+    # only an earlier fact answers: not answerable, and the agent is told the documents no longer state it
+    from studio import settings
+    settings.put('RERANK_URL', 'http://rerank.invalid/v1/rerank', 't')
+    try:
+        monkeypatch.setattr(rerank, 'scores', lambda query, docs: [0.8 if 'sixty' in d else 0.02 for d in docs])
+        past = mcp_call(client, tok, 'library_context', {'query': 'was a yearly plan refundable within sixty days'})
+        assert past['answerable'] is False and past['results'][0]['earlier_facts_match'] == 1 and 'include_history=true' in past['note']
+        asked = mcp_call(client, tok, 'library_context', {'query': 'was a yearly plan refundable within sixty days', 'include_history': True})
+        b = asked['results'][0]
+        assert asked['answerable'] is True and asked['confidence'] == 'low' and b['only_earlier_facts'] is True and 'no longer current' in asked['note']
+        assert b['earlier_facts'][0]['fact'].endswith('sixty days.') and b['earlier_facts'][0]['replaced_by'].endswith('thirty days.')
+    finally:
+        settings.reset('RERANK_URL', 't')

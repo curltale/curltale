@@ -435,3 +435,6 @@ CREATE TABLE IF NOT EXISTS library.word_df (
   PRIMARY KEY (collection_id, layer, lexeme)
 );
 
+-- record 0000, decision 15: a fact a newer document states differently points to the fact it replaces; a document's own date decides which is newer
+ALTER TABLE library.claim ADD COLUMN IF NOT EXISTS replaces bigint REFERENCES library.claim (id) ON DELETE SET NULL;   -- the older fact this one states differently (superseded once this one is active)
+ALTER TABLE library.source ADD COLUMN IF NOT EXISTS doc_date date;                  -- the date the document states (effective, version, issue); NULL: none stated

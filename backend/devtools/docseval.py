@@ -219,17 +219,21 @@ def run(a):
     for i, c in enumerate(cases, 1):
         q = c['q']
         t0 = time.perf_counter()
-        default = mcp.tool('library_context', {'query': q, 'collection': a.collection})          # what an agent gets by default
+        hist = {'include_history': True} if 'history' in (c.get('tags') or []) else {}             # a question about the past: asked with the flag (decision 15)
+        default = mcp.tool('library_context', {'query': q, 'collection': a.collection, **hist})  # what an agent gets by default
         ms = (time.perf_counter() - t0) * 1000
         if 'error' in default:
             raise SystemExit(f'library_context failed: {default["error"]}')
-        wide = mcp.tool('library_context', {'query': q, 'collection': a.collection, 'top_n': a.k})  # the ranking, k deep
+        wide = mcp.tool('library_context', {'query': q, 'collection': a.collection, 'top_n': a.k, **hist})  # the ranking, k deep
         slugs = [t['topic'] for b in wide.get('results', []) for t in (b.get('topics') or b.get('closest') or [])]   # below the floor only the closest titles come back
         rank = found_at([page(s) for s in slugs], c.get('expect') or []) if c['kind'] != 'none' else None
+        if hist and not rank and any(norm(p) in norm(' '.join(_strings(wide))) for p in c.get('expect') or []):
+            rank = 1                                                                               # answered by the earlier facts themselves
         meta = default.get('meta') or {}
         said = norm(' '.join(_strings(default)))                                                   # what an agent reads, without the JSON
         in_response = any(norm(p) in said for p in c.get('expect') or []) if c['kind'] != 'none' else None
-        out.append({'q': q, 'in_response': in_response, 'response_tokens': len(json.dumps(default, separators=(',', ':'))) // 4, 'kind': c['kind'], 'tags': c.get('tags') or [], 'expect': c.get('expect') or [], 'rank': rank, 'answerable': bool(default.get('answerable')),
+        stale = any(norm(p) in said for p in c['avoid']) if c.get('avoid') else None                # a replaced value an agent would read as current
+        out.append({'q': q, 'in_response': in_response, **({'stale': stale} if stale is not None else {}), 'response_tokens': len(json.dumps(default, separators=(',', ':'))) // 4, 'kind': c['kind'], 'tags': c.get('tags') or [], 'expect': c.get('expect') or [], 'rank': rank, 'answerable': bool(default.get('answerable')),
                     'confidence': default.get('confidence'), 'not_in_documents': default.get('not_in_documents') or [], 'best_relevance': meta.get('best_relevance'), 'words_found': meta.get('words_found'),
                     'tokens': meta.get('total_tokens'), 'ms': round(ms), 'topics': slugs[:5]})
         print(f'  {i}/{len(cases)}', end='\r')
@@ -247,7 +251,7 @@ def run(a):
     sys.exit(1 if fail and a.strict else 0)
 
 
-RATES = ('recall@1', 'recall@5', 'recall@10', 'answer_in_response', 'false_answerable', 'false_answerable_near', 'false_answerable_far', 'false_answerable_unflagged',
+RATES = ('recall@1', 'recall@5', 'recall@10', 'answer_in_response', 'replaced_value_in_response', 'false_answerable', 'false_answerable_near', 'false_answerable_far', 'false_answerable_unflagged',
          'wrongly_unanswerable', 'answerable_flagged', 'confidence_high_on_unanswerable')
 
 
@@ -262,6 +266,7 @@ def counts(out):
     inr = [r for r in ans if r.get('in_response') is not None]                                 # runs before this measure have no value
     return {'recall@1': [within(1), len(ans)], 'recall@5': [within(5), len(ans)], 'recall@10': [within(10), len(ans)],
             'answer_in_response': [sum(r['in_response'] for r in inr), len(inr)],
+            'replaced_value_in_response': [sum(r['stale'] for r in out if r.get('stale') is not None), sum(1 for r in out if r.get('stale') is not None)],
             'false_answerable': [sum(r['answerable'] for r in none), len(none)],
             'false_answerable_near': [sum(r['answerable'] for r in near), len(near)],
             'false_answerable_far': [sum(r['answerable'] for r in far), len(far)],
@@ -334,7 +339,7 @@ def report(rec, prev, verbose):
         n = f'  {c[0]:>3}/{c[1]:<3} range {rg[0]}-{rg[1]}' if c and rg else ''
         print(f'  {k:32} {x}{unit}{n}{d}')
     print(f"\n{rec['cases']}  ({m['answerable_questions']} answerable, {m['unanswerable_questions']} not)  label: {rec['label']}  commit: {rec['commit']}")
-    for k in ('recall@1', 'recall@5', 'recall@10', 'answer_in_response'):
+    for k in ('recall@1', 'recall@5', 'recall@10', 'answer_in_response', 'replaced_value_in_response'):
         line(k, '%')
     line('mrr')
     for k in ('false_answerable', 'false_answerable_near', 'false_answerable_far', 'false_answerable_unflagged', 'wrongly_unanswerable', 'answerable_flagged',

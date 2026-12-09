@@ -2,16 +2,17 @@
 #   q       the question, as a person would ask it
 #   kind    answer (the documents answer it) | none (they do not: answerable must be false) | rule_data (a rule to apply to the data)
 #   expect  phrases; the case is found at rank r when the r-th returned topic page contains any of them (case, spacing and Markdown ignored)
-#   tags    for per-group results: synonym (other words than the documents), code, number, table, conflict (an older document disagrees),
+#   avoid   (optional) a value a newer document replaced: counted when the default response states it (replaced_value_in_response)
+#   tags    for per-group results: history (about the past: asked with include_history), dated (a fact that carries its date), synonym (other words than the documents), code, number, table, conflict (an older document disagrees),
 #           near (the documents are about the subject, or a similar one, but do not answer; without it a `none` question is unrelated), internal, typo, abbreviation, list
 # Keep phrases short and specific: a number with its unit, a code, a name. Add alternatives when a writer may reword them.
 
 # --- plans and prices
-- {q: "How much does the Business plan cost per month?", kind: answer, expect: ["89 EUR", "EUR 89", "€89"], tags: [number, table, conflict]}
-- {q: "how much storage is included in Essentials", kind: answer, expect: ["500 GB"], tags: [number, table, conflict]}
-- {q: "What is the price of the Scale plan?", kind: answer, expect: ["249 EUR", "EUR 249", "€249"], tags: [number, table, conflict]}
-- {q: "How much do you charge for extra storage above my plan?", kind: answer, expect: ["0.04 EUR", "EUR 0.04", "€0.04"], tags: [synonym, number, conflict]}
-- {q: "Is there a discount if I pay for the whole year upfront?", kind: answer, expect: ["two months free", "2 months free", "ten months"], tags: [synonym, conflict]}
+- {q: "How much does the Business plan cost per month?", kind: answer, expect: ["89 EUR", "EUR 89", "€89"], avoid: ["79 EUR", "EUR 79", "€79"], tags: [number, table, conflict]}
+- {q: "how much storage is included in Essentials", kind: answer, expect: ["500 GB"], avoid: ["250 GB"], tags: [number, table, conflict]}
+- {q: "What is the price of the Scale plan?", kind: answer, expect: ["249 EUR", "EUR 249", "€249"], avoid: ["229 EUR", "EUR 229", "€229"], tags: [number, table, conflict]}
+- {q: "How much do you charge for extra storage above my plan?", kind: answer, expect: ["0.04 EUR", "EUR 0.04", "€0.04"], avoid: ["0.05 EUR", "EUR 0.05", "€0.05"], tags: [synonym, number, conflict]}
+- {q: "Is there a discount if I pay for the whole year upfront?", kind: answer, expect: ["two months free", "2 months free", "ten months"], avoid: ["one month free"], tags: [synonym, conflict]}
 - {q: "How is overage measured?", kind: answer, expect: ["highest daily usage"], tags: []}
 - {q: "When must I cancel to stop my yearly plan from renewing?", kind: answer, expect: ["30 days before"], tags: [synonym]}
 - {q: "Are prices including VAT?", kind: answer, expect: ["exclude VAT", "excluding VAT", "reverse-charge", "reverse charge"], tags: []}
@@ -204,7 +205,7 @@
 - {q: "Which Ubuntu versions can the agent be installed on?", kind: answer, expect: ["Ubuntu 22.04 and later"], tags: [own_words]}
 - {q: "How much cheaper do resellers in the partner programme buy than list?", kind: answer, expect: ["20 percent"], tags: [own_words]}
 - {q: "Who has to sign off if I want to give a customer a special deal of more than 25%?", kind: answer, expect: ["Sales Director"], tags: [own_words]}
-- {q: "Back in 2025, what did the mid-tier plan cost per month?", kind: answer, expect: ["79 EUR"], tags: [own_words]}
+- {q: "Back in 2025, what did the mid-tier plan cost per month?", kind: answer, expect: ["79 EUR"], tags: [own_words, history]}
 - {q: "What's the per-GB rate for going over my included space now?", kind: answer, expect: ["0.04 EUR per GB"], tags: [own_words]}
 - {q: "How early do I need to cancel to stop my annual plan from rolling over?", kind: answer, expect: ["30 days before"], tags: [own_words]}
 - {q: "What do I save by paying for the whole year upfront?", kind: answer, expect: ["two months free"], tags: [own_words]}
@@ -221,3 +222,10 @@
 - {q: "If uptime drops below 95% in a month, what share of the fee do I get back as credit?", kind: answer, expect: ["50 percent"], tags: [own_words]}
 - {q: "How fast do you first respond when backups fail across our whole account?", kind: answer, expect: ["30 minutes"], tags: [own_words]}
 - {q: "What are your normal hours for phone and chat help?", kind: answer, expect: ["08:00 to 18:00"], tags: [own_words]}
+
+# --- current and earlier values (record 0000, decision 15): the 2026 price list replaced the 2025 one
+- {q: "What did the Business plan cost before the March 2026 price change?", kind: answer, expect: ["79 EUR", "EUR 79", "€79"], tags: [history, number]}
+- {q: "How much storage did Essentials include in 2025?", kind: answer, expect: ["250 GB"], tags: [history, number]}
+- {q: "What was the overage rate before March 2026?", kind: answer, expect: ["0.05 EUR", "EUR 0.05", "€0.05"], tags: [history, number]}
+- {q: "What discount did yearly payment give under the 2025 price list?", kind: answer, expect: ["one month free"], tags: [history]}
+- {q: "Since when do the current prices apply?", kind: answer, expect: ["1 March 2026", "March 2026", "2026-03-01"], tags: [dated]}

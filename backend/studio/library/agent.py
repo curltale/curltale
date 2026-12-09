@@ -284,6 +284,83 @@ def _graph(col, seeds, depth=1, max_topics=20, relations=None):
 
 
 # ---------------------------------------------------------------- tools
+# ---------------------------------------------------------------- history (record 0000, decision 15)
+HISTORY = Annotated[bool, Field(description='Also return earlier facts: what the documents once stated and a newer document (or a new version of the same '
+                                            'document) no longer states, each marked as no longer current. Only for questions about the past or about what changed')]
+HISTORY_PER_TOPIC = 20
+
+
+def _set(d):
+    return {k: v for k, v in d.items() if v is not None}
+
+
+def _history(col, tids, full):
+    """The earlier facts of these topics: superseded claims whose document still exists (a fact of a deleted document is never shown again).
+    -> {topic id: count} or, when `full`, {topic id: [{fact, quote, source, no_longer_current_since, replaced_by}]}, newest first."""
+    tids = [t for t in tids if t]
+    if not tids:
+        return {}
+    with conn() as c:
+        rows = c.execute("SELECT cl.topic_id, cl.id, cl.text, cl.superseded_at, min(cs.quote) AS quote, min(coalesce(s.title, s.name)) AS source, "
+                         "(SELECT r.text FROM library.claim r WHERE r.replaces=cl.id AND r.status='active' ORDER BY r.id DESC LIMIT 1) AS replaced_by "
+                         "FROM library.claim cl JOIN library.claim_source cs ON cs.claim_id=cl.id AND cs.source_id IS NOT NULL "
+                         "JOIN library.source s ON s.id=cs.source_id AND s.collection_id=cs.collection_id "
+                         "WHERE cl.collection_id=%s AND cl.topic_id = ANY(%s) AND cl.status='superseded' "
+                         "GROUP BY cl.topic_id, cl.id, cl.text, cl.superseded_at ORDER BY cl.superseded_at DESC NULLS LAST, cl.id DESC", (col.id, list(tids))).fetchall()
+    out = {}
+    for r in rows:
+        if not full:
+            out[r['topic_id']] = out.get(r['topic_id'], 0) + 1
+            continue
+        items = out.setdefault(r['topic_id'], [])
+        if len(items) < HISTORY_PER_TOPIC:
+            items.append(_set({'fact': r['text'], 'quote': r['quote'], 'source': r['source'] if access.shows_sources() else None,
+                               'no_longer_current_since': r['superseded_at'].date().isoformat() if r['superseded_at'] else None, 'replaced_by': r['replaced_by']}))
+    return out
+
+
+def _history_fields(hist, tid, full):
+    """What a topic carries about its earlier facts: the facts themselves with the flag, their number without it."""
+    if not hist.get(tid):
+        return {}
+    return {'history': hist[tid]} if full else {'earlier_facts': hist[tid]}
+
+
+def _ids_of(col, slugs):
+    with conn() as c:
+        return {r['slug']: r['id'] for r in c.execute('SELECT id, slug FROM library.topic WHERE collection_id=%s AND slug = ANY(%s)', (col.id, list(slugs))).fetchall()}
+
+
+WORD = re.compile(r'\w{3,}', re.U)
+
+
+def _words(text):
+    return {w.lower() for w in WORD.findall(text or '')}
+
+
+def _history_hits(col, query, floor, k=5):
+    """Earlier facts that answer a question the current pages do not: the superseded facts sharing words with it, reranked. -> [{topic, title,
+    fact, relevance}] at or above the relevance floor (no reranker: half the question's words in the fact)."""
+    q = _words(query)
+    if not q:
+        return []
+    with conn() as c:
+        rows = c.execute("SELECT DISTINCT ON (cl.id) cl.id, cl.text, t.id AS topic_id, t.slug, t.title FROM library.claim cl JOIN library.topic t ON t.id=cl.topic_id AND t.status='active' "
+                         "JOIN library.claim_source cs ON cs.claim_id=cl.id AND cs.source_id IS NOT NULL WHERE cl.collection_id=%s AND cl.status='superseded' "
+                         "ORDER BY cl.id DESC LIMIT 2000", (col.id,)).fetchall()
+    cand = sorted(((len(q & _words(r['text'])), r) for r in rows), key=lambda x: -x[0])
+    cand = [r for n, r in cand[:30] if n]
+    if not cand:
+        return []
+    s = rerank.scores(query, [r['text'] for r in cand]) if rerank.available() else None
+    if s:
+        hits = [(score, r) for score, r in zip(s, cand) if score >= (floor or 0)]
+    else:
+        hits = [(None, r) for r in cand if len(q & _words(r['text'])) >= len(q) / 2]
+    hits.sort(key=lambda x: -(x[0] or 0))
+    return [_set({'topic': r['slug'], 'title': r['title'], 'fact': r['text'], 'relevance': round(score, 3) if score is not None else None}) for score, r in hits[:k]]
+
+
 @_safe
 def library_collections() -> dict:
     """The document collections you may read, each with its usage tag, what it holds and how many topics it has. Call it when you need the list.
@@ -302,7 +379,8 @@ def library_context(query: Annotated[str, Field(description="The user's question
                     collection: Annotated[str | None, Field(description='Limit to one collection (name, slug or id); omit to search all you may read')] = None,
                     top_n: Annotated[int, Field(description='How many topics per collection', ge=1, le=10)] = 5,
                     depth: Annotated[int, Field(description='Hops of graph traversal from the found topics', ge=1, le=3)] = 1,
-                    full_pages: Annotated[bool, Field(description='Return each topic page whole instead of the matched passages (much longer)')] = False) -> dict:
+                    full_pages: Annotated[bool, Field(description='Return each topic page whole instead of the matched passages (much longer)')] = False,
+                    include_history: HISTORY = False) -> dict:
     """START HERE for any question the company documents may answer: what the organisation says about a policy, procedure, product, plan, price,
     offer, eligibility rule or how-to. Pass the question as asked. Searches the topic pages by meaning and words, reranks, and returns for each collection
     a map of what the documents know and the evidence for the question: `topics` (each matching topic page with its summary, its `outline` of headings,
@@ -314,6 +392,10 @@ def library_context(query: Annotated[str, Field(description="The user's question
     documents do not mention them rather than assume an answer. `confidence` is high, low or none. `answerable` true is a hint, not a verdict: the pages
     are about the question, but may not state its answer (a list of supported systems is about "do you support X?" without naming X); check that a
     page states the fact before giving it, and if none does, say the documents do not state it.
+    Pages state what is current. A topic with `earlier_facts` has facts the documents no longer state (replaced by a newer document); they come back
+    only with include_history=true, each marked as no longer current: use it for questions about the past or about what changed. When only earlier
+    facts match a question, `answerable` is false and `earlier_facts_match` says so: the documents no longer state it (say that, not that they
+    never covered it); ask again with include_history=true to see what they used to say.
     Cite topics by title; the claims behind a page are in library_topic_claims, the documents in library_topic_sources. A topic's `model` list names the
     data entities it concerns: to apply a rule to the data, pass them to plan_query with the rule's conditions.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
@@ -336,14 +418,22 @@ def library_context(query: Annotated[str, Field(description="The user's question
             most_found = found if most_found is None else max(most_found, found)
         covered = not (floor and rel is not None and rel < floor) and words.about_collection(found, need)     # no relevance score: as before
         if not covered:
+            past = _history_hits(col, query, floor)                                    # what the documents no longer state may still answer it
+            if past and include_history:
+                full = _history(col, list(_ids_of(col, [p['topic'] for p in past]).values()), True)
+                byfact = {x['fact']: x for items in full.values() for x in items}
+                blocks.append({**_head(col), 'answerable': True, 'only_earlier_facts': True, **({'best_relevance': round(rel, 3)} if rel is not None else {}),
+                               'earlier_facts': [{**p, **byfact.get(p['fact'], {})} for p in past]})
+                continue
             _log_miss(col, query, rel, absent, hits[:3])
-            blocks.append({**_head(col), 'answerable': False, **({'best_relevance': round(rel, 3)} if rel is not None else {}), **({'not_in_documents': absent} if absent else {}),
+            blocks.append({**_head(col), 'answerable': False, **({'earlier_facts_match': len(past)} if past else {}), **({'best_relevance': round(rel, 3)} if rel is not None else {}), **({'not_in_documents': absent} if absent else {}),
                            **({'words_found': f'{found[0]} of {found[1]}'} if found is not None else {}),
                            'closest': [{'topic': h['slug'], 'title': h['title'], 'relevance': round(h['relevance'], 3) if h.get('relevance') is not None else None} for h in hits[:3]]})
             continue
         if absent:
             _log_miss(col, query, rel, absent, hits[:3])
         out, legend = [], {'by_id': {}, 'list': []}
+        hist = _history(col, [h['topic_id'] for h in hits], include_history)
         for h in hits:
             ver, md = index.published(col.id, h['topic_id'])
             if not md:
@@ -356,7 +446,8 @@ def library_context(query: Annotated[str, Field(description="The user's question
             total += _tokens(body.get('markdown') or body.get('passage') or '')
             out.append({'topic': h['slug'], 'title': h['title'], 'type': h['topic_type'], 'kind_of': bridge.kinds_of(col.id, [h['topic_id']]).get(h['topic_id'], []), 'summary': h['summary'], 'score': round(h['score'], 4),
                         **({'relevance': round(h['relevance'], 3)} if h.get('relevance') is not None else {}), 'link': _link(col, h['slug']),
-                        'model': _model_of(col, h['topic_id']), **({'matched_section': h['section']} if h.get('section') else {}), **body})
+                        'model': _model_of(col, h['topic_id']), **({'matched_section': h['section']} if h.get('section') else {}), **body,
+                        **_history_fields(hist, h['topic_id'], include_history)})
         if not out:
             continue
         ids = [topics.find(col.id, t['topic'])['id'] for t in out]
@@ -372,9 +463,16 @@ def library_context(query: Annotated[str, Field(description="The user's question
         blocks.append({**_head(col), 'answerable': True, **({'best_relevance': round(rel, 3)} if rel is not None else {}), **({'not_in_documents': absent} if absent else {}),
                        'topics': out, **({'sources': _legend(col, legend)} if access.shows_sources() else {}), 'related': graph, 'relationships': rels})
     answerable = any(b['answerable'] for b in blocks)
+    only_past = answerable and all(b.get('only_earlier_facts') for b in blocks if b['answerable'])
+    past_match = not answerable and any(b.get('earlier_facts_match') for b in blocks)
     absent = absent_everywhere or []
-    confidence = 'none' if not answerable else 'low' if absent or (best_overall is not None and best_overall < max(floor, CONFIDENT)) else 'high'
+    confidence = 'none' if not answerable else 'low' if only_past or absent or (best_overall is not None and best_overall < max(floor, CONFIDENT)) else 'high'
     note = NOTE if answerable else 'The knowledge base does not cover this question. Say so; do not answer from your own knowledge.'
+    if only_past:
+        note += ' Only earlier facts match this question: the documents no longer state them. Answer with what they used to say, and say it is no longer current.'
+    if past_match:
+        note = ('The current documents do not answer this, but earlier facts (no longer stated by the documents) match it. Say the documents no longer '
+                'state it; to see what they used to say, ask again with include_history=true.')
     if answerable and absent:
         note += f" The documents never mention: {', '.join(absent)}. Say so rather than assume an answer about {'it' if len(absent) == 1 else 'them'}."
     return {'query': query, 'answerable': answerable, 'confidence': confidence, **({'not_in_documents': absent} if absent else {}), 'results': blocks,
@@ -384,7 +482,7 @@ def library_context(query: Annotated[str, Field(description="The user's question
             'note': note,
             'next': ('These pages are about the question; check that one states the answer before giving it, and if none does, say the documents do not '
                      'state it. More of a page: library_topic with one heading of its `outline` as section, or the whole page. Exact quote of a fact: library_topic_claims. A detail no page carries: library_source_search, then library_source. '
-                     'Applying a rule to the data: plan_query with the entities in a topic\'s `model` list.') if answerable else
+                     'Applying a rule to the data: plan_query with the entities in a topic\'s `model` list. What the documents used to say: include_history=true.') if answerable else
                     ('Before saying the documents do not cover it: if the question uses a company-specific word, describe(word) gives its meaning and other '
                      'names, then try library_context with those words once.')}
 
@@ -406,7 +504,8 @@ def _log_miss(col, query, rel, absent, closest):
 @_safe
 def library_search(query: Annotated[str, Field(description='What you want to find, as a question or keywords')],
                    collection: Annotated[str | None, Field(description='Limit to one collection (name, slug or id); omit to search all you may read')] = None,
-                   limit: Annotated[int, Field(description='Most topics per collection', ge=1, le=20)] = 10) -> dict:
+                   limit: Annotated[int, Field(description='Most topics per collection', ge=1, le=20)] = 10,
+                   include_history: HISTORY = False) -> dict:
     """Lightweight topic discovery in the company documents: slugs, titles, summaries, scores and the single best matching chunk, no page body. Use it
     to see which topics exist before reading some with library_topic, or traversing from them. Cheaper than library_context but not enough to answer from:
     to answer a question, call library_context.
@@ -417,9 +516,10 @@ def library_search(query: Annotated[str, Field(description='What you want to fin
         hits = _topic_hits(col, query, max(1, min(int(limit), 20)))
         if hits:
             kinds = bridge.kinds_of(col.id, [h['topic_id'] for h in hits])
+            hist = _history(col, [h['topic_id'] for h in hits], include_history)
             blocks.append({**_head(col), 'topics': [{'topic': h['slug'], 'title': h['title'], 'type': h['topic_type'], 'kind_of': kinds.get(h['topic_id'], []), 'summary': h['summary'],
                                                      'score': round(h['score'], 4), 'link': _link(col, h['slug']), 'model': _model_of(col, h['topic_id']),
-                                                     'top_chunk': {'chunk_index': h['idx'], 'text': h['text']}} for h in hits]})
+                                                     'top_chunk': {'chunk_index': h['idx'], 'text': h['text']}, **_history_fields(hist, h['topic_id'], include_history)} for h in hits]})
     return {'query': query, 'results': blocks, 'note': NOTE if blocks else 'Nothing in the collections you may read matches. Say so; do not guess.',
             'next': 'Read a topic with library_topic, or ask library_context with the question to get the matched passages at once.' if blocks else 'Try library_context with the question as asked, or other words.'}
 
@@ -434,7 +534,8 @@ def _topic_or_error(col, topic):
 @_safe
 def library_topic(collection: Annotated[str, Field(description='Collection name, slug or id')],
                   topic: Annotated[str, Field(description='Topic slug, title or alias')],
-                  section: Annotated[str | None, Field(description="Only this section of the page: a heading from the topic's `outline`. Omit for the whole page")] = None) -> dict:
+                  section: Annotated[str | None, Field(description="Only this section of the page: a heading from the topic's `outline`. Omit for the whole page")] = None,
+                  include_history: HISTORY = False) -> dict:
     """One topic page by slug, whole or one section of it: its Markdown (sources cited as [s1], [s2]..., listed in `sources`), outline, type, summary, aliases,
     typed links in both directions, the source documents behind it and the data-model entities it is about. The atomic claims with their quotes are in library_topic_claims.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
@@ -465,13 +566,15 @@ def library_topic(collection: Annotated[str, Field(description='Collection name,
                if access.shows_sources() else {}),
             'related': [{'relation': r['relation'], 'topic': r['slug'], 'title': r['title'], 'why': r['context']} for r in out],
             'related_from': [{'relation': r['relation'], 'topic': r['slug'], 'title': r['title'], 'why': r['context']} for r in inc],
+            **_history_fields(_history(col, [t['id']], include_history), t['id'], include_history),
             'next': ('Exact quotes: library_topic_claims. Related topics: library_traverse. The documents behind it: library_topic_sources, then library_source.' if access.shows_sources()
                      else 'Exact quotes: library_topic_claims. Related topics: library_traverse. A detail the page lacks: library_source_search.')}
 
 
 @_safe
 def library_topic_claims(collection: Annotated[str, Field(description='Collection name, slug or id')],
-                         topic: Annotated[str, Field(description='Topic slug, title or alias')]) -> dict:
+                         topic: Annotated[str, Field(description='Topic slug, title or alias')],
+                         include_history: HISTORY = False) -> dict:
     """All active claims of a topic, each with its exact quote copied from the source wiki, the source, the wiki version the quote comes from and the wiki
     passage it sits in. Use it when you need provenance: "where does this fact come from?". Read the quoted page with library_source.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
@@ -483,14 +586,15 @@ def library_topic_claims(collection: Annotated[str, Field(description='Collectio
         claims = c.execute("SELECT id, n, text, kind FROM library.claim WHERE topic_id=%s AND collection_id=%s AND status='active' ORDER BY n", (t['id'], col.id)).fetchall()
         ev = c.execute("SELECT cs.claim_id, cs.source_id, s.name, s.title, cs.quote, cs.wiki_version, cs.wiki_chunk FROM library.claim_source cs LEFT JOIN library.source s ON s.id=cs.source_id AND s.collection_id=cs.collection_id "
                        "WHERE cs.collection_id=%s AND cs.claim_id = ANY(%s) ORDER BY cs.id", (col.id, [x['id'] for x in claims])).fetchall()
+    extra = _history_fields(_history(col, [t['id']], include_history), t['id'], include_history)
     if not access.shows_sources():                                                      # the facts and their exact words, without where they come from
         return {**_head(col), 'topic': t['slug'], 'title': t['title'],
-                'claims': [{'n': x['n'], 'claim': x['text'], 'type': x['kind'], 'quotes': list(dict.fromkeys(e['quote'] for e in ev if e['claim_id'] == x['id']))} for x in claims]}
+                'claims': [{'n': x['n'], 'claim': x['text'], 'type': x['kind'], 'quotes': list(dict.fromkeys(e['quote'] for e in ev if e['claim_id'] == x['id']))} for x in claims], **extra}
     return {**_head(col), 'topic': t['slug'], 'title': t['title'], 'link': _link(col, t['slug']),
             'claims': [{'n': x['n'], 'claim': x['text'], 'type': x['kind'],
                         'sources': [{'source_id': str(e['source_id']) if e['source_id'] else None, 'name': (e['title'] or e['name']) if e['source_id'] else '(deleted source)',
                                      'wiki_version': e['wiki_version'], 'wiki_passage': e['wiki_chunk'], 'quote': e['quote'],
-                                     **({'link': _source_link(col, e['source_id'])} if e['source_id'] else {})} for e in ev if e['claim_id'] == x['id']]} for x in claims],
+                                     **({'link': _source_link(col, e['source_id'])} if e['source_id'] else {})} for e in ev if e['claim_id'] == x['id']]} for x in claims], **extra,
             'next': 'To read a quote in context: library_source with its source_id and around = its wiki_passage.'}
 
 
@@ -521,7 +625,8 @@ def library_traverse(collection: Annotated[str, Field(description='Collection na
                      topic: Annotated[str | list[str], Field(description='Topic slug, title or alias to start from, or a list of them')],
                      depth: Annotated[int, Field(description='How many links to follow (1 to 3)', ge=1, le=3)] = 1,
                      relations: Annotated[list[str] | None, Field(description='Only follow these relation types, e.g. ["depends_on", "part_of"]')] = None,
-                     max_topics: Annotated[int, Field(description='Ceiling on discovered topics', ge=1, le=100)] = 20) -> dict:
+                     max_topics: Annotated[int, Field(description='Ceiling on discovered topics', ge=1, le=100)] = 20,
+                     include_history: HISTORY = False) -> dict:
     """BFS graph traversal from one or more topics over typed links, both directions: `topics` (with summaries) and `links` (typed edges with why they
     relate). Use it to see what a topic depends on, what it is part of, what replaces it. Links never leave the collection; no page text.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
@@ -531,6 +636,10 @@ def library_traverse(collection: Annotated[str, Field(description='Collection na
     if not seeds:
         return {**_head(col), 'error': f'no topic {refs!r} in this collection'}
     g = _graph(col, seeds, depth, max_topics, relations)
+    ids = _ids_of(col, [n['topic'] for n in g['nodes']])
+    hist = _history(col, list(ids.values()), include_history)
+    for n in g['nodes']:
+        n.update(_history_fields(hist, ids.get(n['topic']), include_history))
     return {**_head(col), 'start': [n['topic'] for n in g['nodes'] if n['is_seed']], 'topics': g['nodes'], 'links': g['edges'], 'truncated': g['truncated']}
 
 

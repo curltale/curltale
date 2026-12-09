@@ -61,21 +61,28 @@ Rules:
   that adds two facts is better than a rewrite that loses ten.
 
 Newer and older evidence:
-- Each source comes with the day it was added to the collection (in the task, in
-  the list of sources cited on the existing page, and in the results of
-  search_source_wikis and get_source_wiki).
-- A source's own dates count too, and before the day it was added: an effective
-  date, a version, a year in its title, or a statement that it replaces an
-  earlier document ("this price list replaces the 2025 list") settles which one
-  is current, even when both were added on the same day.
+- Each source comes with its date: the date the document states (an effective
+  date, a version date, an issue date) or, when it states none, the day it was
+  added to the collection (in the task, in the list of sources cited on the
+  existing page, and in the results of search_source_wikis and get_source_wiki).
+- A source's own words count too: a version, a year in its title, or a
+  statement that it replaces an earlier document ("this price list replaces the
+  2025 list") settles which one is current, even when the dates are equal.
 - Statements about different cases (another plan, another kind of customer,
   another payment situation, a rule and its exception) do not disagree: write
   both, each with its case.
-- When sources disagree about something that changes over time (a version, a
-  price, a limit, a date, a deadline, a policy, a procedure), the newest source
-  states what is current. Write the current value plainly. Mention an older
-  value only as history when it helps a reader ("Before 0.2.3, ..."), never as
-  an open question, and never write that the evidence conflicts.
+- The page states what is current. When sources disagree about something that
+  changes over time (a version, a price, a limit, a deadline, a policy, a
+  procedure), the newest source states what is current: write the current value
+  plainly and leave the older value out. No "Before ...", "previously", "was ...
+  until", no table comparing old and new values, and never write that the
+  evidence conflicts. The knowledge base keeps replaced facts as history for
+  whoever asks for it.
+- Dated facts are current knowledge: a fact that carries its own date ("in 2020
+  the company sold clothing", "0.2.1 added the Show sources switch", "from 1
+  March 2026 the Pro plan costs 89 EUR") stays true; keep it with its date. Two
+  values for two different dates both stay, each with its date, unless one
+  document says it replaces the other.
 - When the dates do not settle it (the sources were added close together, the
   older source is more specific or more authoritative on the point, or it is a
   real disagreement rather than an update), call flag_conflict once per

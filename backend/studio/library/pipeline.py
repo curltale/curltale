@@ -36,6 +36,14 @@ def figure_options(src, use_ai):
                            fetch=figures.fetcher(fetch.allowed_hosts()) if url else None, base_url=url)
 
 
+def _dated(col, sid):
+    """Read the date the document states for itself as soon as its page is approved (decision 15 of record 0000). Never stops the job."""
+    try:
+        topics.read_document_date(col, sid)
+    except Exception:
+        pass
+
+
 def _figure_key(col, sid, f):
     return f"{col}/{sid}/figures/{f.sha256[:40]}.{'jpg' if f.mime == 'image/jpeg' else 'png'}"
 
@@ -166,6 +174,7 @@ def ingest(job, ctx):
             c.execute("UPDATE library.source SET status='ready', error=NULL, title=%s, stats=%s, wiki_status=%s WHERE id=%s", (res.title, J({**keep, **stats}), wiki_status, sid))
         ctx.progress('done', 100)
         if wiki_status == 'approved':
+            _dated(col, sid)
             topics.queue(col, sid, job['created_by'])
     except jobs.Cancelled:
         raise
@@ -207,6 +216,7 @@ def rewrite(job, ctx):
     with conn() as c:
         c.execute('UPDATE library.source SET wiki_status=%s WHERE id=%s', (status, sid))
     if status == 'approved':
+        _dated(col, sid)
         topics.queue(col, sid, job['created_by'])
 
 
@@ -228,6 +238,7 @@ def recheck(job, ctx):
     with conn() as c:
         c.execute('UPDATE library.source SET wiki_status=%s WHERE id=%s', ('approved' if verdict == 'PASS' else 'needs_review', sid))
     if verdict == 'PASS':
+        _dated(col, sid)
         topics.queue(col, sid, job['created_by'])
 
 

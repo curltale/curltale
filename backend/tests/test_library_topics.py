@@ -58,8 +58,8 @@ class TopicFake(Fake):
                 raise RuntimeError('writer down')
             cand = json.loads(user.split('Topic candidate JSON:\n', 1)[1].split('\n\nVerified source wiki evidence:', 1)[0])
             sid = re.search(r'Source id: (\S+)', user).group(1)
-            if 'may contradict this statement' in user and not self.dates_settle:
-                said = user.split('may contradict this statement of the existing page:\n\n> ', 1)[1].split('\n', 1)[0]
+            if 'states these statements of the existing page differently' in user and not self.dates_settle:
+                said = user.split('states these statements of the existing page differently:\n\n> ', 1)[1].split('\n', 1)[0]
                 run_tool('flag_conflict', {'statements': [{'statement': said, 'source_id': 'the existing page'}, {'statement': cand['claims'][0]['claim_text'], 'source_id': sid}],
                                            'reason': 'the dates do not settle it'})
             old = user.split('Existing topic page (enrich and amend this', 1)[1].split('\n\n', 1)[1].split('\n\n---', 1)[0] if 'Existing topic page' in user else ''
@@ -359,11 +359,11 @@ def test_the_writer_sees_when_each_source_was_added(client, world, tfake):
     with db.conn() as c:
         day = {str(r['id']): r['created_at'].date().isoformat() for r in c.execute('SELECT id, created_at FROM library.source WHERE id::text = ANY(%s)', ([one, two],)).fetchall()}
     w = f.writer_inputs[-1]
-    assert f'Source id: {two} (added {day[two]}' in w                                                       # the source being written from
-    assert 'with the day each was added' in w and f'`[source: {one}]` added {day[one]}' in w                 # and the sources the existing page cites
+    assert f'Source id: {two} (dated {day[two]}' in w                                                       # the source being written from
+    assert 'with the date of each' in w and f'`[source: {one}]` dated {day[one]}' in w                 # and the sources the existing page cites
     tools = topics.TopicWriterTools(a, two)
     got = json.loads(tools('get_source_wiki', {'source_id': one}))
-    assert got['added'] == day[one] and got['markdown']
+    assert got['dated'] == day[one] and got['markdown']
     two_says = [{'statement': 'Refunds within thirty days', 'source_id': one}, {'statement': 'Refunds within fourteen days', 'source_id': two}]
     assert json.loads(tools('flag_conflict', {'statements': two_says, 'reason': 'both added the same day'}))['ok']
     assert tools.flags == [{'statements': f'"Refunds within thirty days" `[source: {one}]` / "Refunds within fourteen days" `[source: {two}]`', 'reason': 'both added the same day'}]
@@ -419,7 +419,7 @@ def test_a_revision_that_finds_a_disagreement_is_held_instead_of_published(clien
     f.surgical_flag = FLAG
     assert client.delete(f'/api/library/collections/{a}/sources/{one}').status_code == 200
     _run()                                                                                                   # the lint pass
-    assert f.surgical_inputs and 'with the day each was added' in f.surgical_inputs[-1]
+    assert f.surgical_inputs and 'with the date of each' in f.surgical_inputs[-1]
     [k] = _conflicts(client, a)
     t = client.get(f'/api/library/collections/{a}/topics/refund-policy').json()
     assert t['version'] == before['version'] and t['markdown'] == before['markdown'] and t['topic']['needs_revision'] is False

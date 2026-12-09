@@ -12,8 +12,11 @@ class Fake:
     """A scripted stand-in for the models: the writer answers from `pages`, the checker from `verdicts`."""
     def __init__(self, verdicts, pages=('# Refunds\n\nYearly plans are refundable within thirty days.',), amended='# Refunds\n\nYearly plans are fully refundable within thirty days of purchase.'):
         self.verdicts, self.pages, self.amended, self.log, self.tool_results = list(verdicts), list(pages), amended, [], []
+        self.dates = []                      # the dates documents state for themselves, in the order they are read (none: no date)
 
     def chat(self, messages, role='assistant', **kw):
+        if messages[0]['content'].startswith('You read a verified page written from one document'):     # the document's own date
+            return json.dumps({'document_date': self.dates.pop(0) if self.dates else ''})
         self.log.append(('chat', role, messages[0]['content'][:40]))
         p = self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]
         if isinstance(p, Exception):

@@ -58,12 +58,14 @@ revised page is then held for a person to decide.
 
 ## Newer and older evidence
 
-The sources cited on the page are listed with the day each was added to the
-collection, and search_source_wikis and get_source_wiki return that day too.
+The sources cited on the page are listed with their date (the date the document
+states, or the day it was added when it states none), and search_source_wikis and
+get_source_wiki return that date too.
 When remaining sources disagree about something that changes over time (a
 version, a price, a limit, a date, a policy, a procedure), the newest source
-states what is current: write that value plainly, keep an older value only as
-history, and never write that the evidence conflicts. If the page already says
+states what is current: write that value plainly, leave the older value out (the
+knowledge base keeps it as history), and never write that the evidence conflicts.
+Dated facts ("in 2020 ...", "from 1 March 2026 ...") are current knowledge: keep them. If the page already says
 that sources conflict and the dates settle it, resolve it the same way. A
 source's own dates count too (an effective date, a version, a statement that
 it replaces an earlier document), and statements about different cases do not

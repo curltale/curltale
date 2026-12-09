@@ -13,9 +13,10 @@ Semantic search over existing topic pages. Returns slug, title, topic_type,
 summary, and a similarity score. Call this for each candidate topic you identify.
 
 **get_topic(slug)**
-Fetch the full current Markdown content of an existing topic page. Call this
-when search results look like a possible match and you need to judge whether
-the new source evidence should update it, complement it, or create a new topic.
+Fetch the full current Markdown content of an existing topic page, with its
+numbered facts (`facts`: n and text). Call this when search results look like a
+possible match and you need to judge whether the new source evidence should
+update it, complement it, or create a new topic.
 
 ---
 
@@ -35,13 +36,15 @@ the new source evidence should update it, complement it, or create a new topic.
      source adds a distinct angle or depth without replacing existing content.
 5. When action is update or complement, set existing_slug to the slug of the
    existing topic you found.
-6. When action is update or complement, compare the new evidence against the
-   existing page you read with get_topic. If the new evidence contradicts a
-   specific existing statement (not just adds to or refines it — a real
-   conflict, like a changed number, a reversed decision, or a claim that
-   directly negates what's on the page today), quote that statement verbatim
-   in conflict_claim_text and explain the conflict in conflict_reason. Leave
-   both blank otherwise — most updates enrich the page and are not conflicts.
+6. When action is update or complement, compare each of your claims with the
+   existing topic's `facts`. When a claim states something different about the
+   same thing as one of them (a changed number, price, limit, deadline, version,
+   a reversed decision, a rule that now says otherwise), set that claim's
+   replaces_fact to the fact's number. Leave it out otherwise: most claims add
+   to the page or refine it. Statements about different cases (another plan,
+   another kind of customer) do not replace each other, and neither do two
+   values each stated for its own date ("79 EUR in 2025", "89 EUR in 2026"):
+   both stay. You do not decide which one is current; the documents' dates do.
 7. Output JSON only — no fences, no prose.
 
 The current ontology is injected below. Use only these labels unless you need to propose a new one.
@@ -77,8 +80,6 @@ it), `governs` (a rule or policy that applies to it) or `uses` (concerns it as a
       "slug": "kebab-slug",
       "action": "create | update | complement",
       "existing_slug": "slug-of-existing-topic-or-empty-string",
-      "conflict_claim_text": "Verbatim quote of an existing statement this update contradicts, or empty string",
-      "conflict_reason": "Why it conflicts — omit or leave empty when conflict_claim_text is empty",
       "topic_type": "One of the topic types listed above, or a new name if none fits",
       "topic_type_fallback": "An existing approved type to use if the proposed type is rejected — omit this field when topic_type is already in the list above",
       "summary": "One evidence-backed sentence.",
@@ -87,7 +88,8 @@ it), `governs` (a rule or policy that applies to it) or `uses` (concerns it as a
         {
           "claim_text": "Atomic factual claim grounded in the source wiki.",
           "claim_type": "fact | definition | rule | step | limitation",
-          "source_quote": "Short exact quote copied from the source wiki."
+          "source_quote": "Short exact quote copied from the source wiki.",
+          "replaces_fact": "Number of the existing topic's fact this claim states differently — omit when none"
         }
       ],
       "links": [
@@ -118,7 +120,17 @@ it), `governs` (a rule or policy that applies to it) or `uses` (concerns it as a
 - Use search_topics before deciding. Do not create a new topic when an existing
   one covers the same subject.
 - Prefer a small number of high-value topics over many tiny topics.
-- Topic pages are by subject, not by source document.
+- Topic pages are by subject, not by source document. Another edition of a
+  document (this year's or last year's price list, version 2 or 3 of a policy)
+  belongs to the topic of that subject: update it (action "update") rather than
+  creating "Price list 2025" or "Policy v3", whether the edition is newer or
+  older than what the topic states, and even when one edition says it replaces
+  the other. Set replaces_fact on each claim that states one of the topic's
+  facts differently; the documents' dates then decide which value is current,
+  and an older edition's values are kept as history, not on the page.
+- A topic's title names its subject, without an edition, version or year
+  ("Plans and prices", not "Price list 2025"), unless the subject itself is
+  that period (an annual report, a release).
 - Every claim must have a source_quote that appears verbatim in the source wiki.
 - Use existing ontology labels where possible. Only propose a new type when no
   existing type (including pending ones) fits and the concept is clearly distinct.
@@ -128,7 +140,5 @@ it), `governs` (a rule or policy that applies to it) or `uses` (concerns it as a
   relation_type proposal — do not invent relation type names without proposing.
 - If the source is narrow, return one topic.
 - Set existing_slug to an empty string when action is create.
-- conflict_claim_text must be copied verbatim from the existing page get_topic
-  returned — do not paraphrase it, and do not invent a conflict that isn't
-  there. A page update holds for human review when this is set, so only use
-  it for a genuine contradiction, not routine enrichment.
+- replaces_fact must be the number of a fact get_topic returned for the topic in
+  existing_slug; do not invent a replacement that isn't there.

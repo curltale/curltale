@@ -32,7 +32,8 @@ EXTRAS = """
   Each topic comes with its summary, outline and the passage the question matched: read a section (`library_topic` with `section`) or the whole page
   when the passage does not settle it. Base the answer on what the tools returned; when they lack a detail, read the claims (`library_topic_claims`), the related topics
   (`library_traverse`, `library_topic`) or the source wiki (`library_source_search`, `library_source`). Never state facts not found in what the tools returned,
-  and never guess slugs. If topics conflict, surface the conflict before answering. Name the topics and documents you used as links with the `link` the tool
+  and never guess slugs. Pages state what is current: for the past or what changed, call the tool again with `include_history=true`; if
+  `earlier_facts_match` is set, the documents no longer state it (say so). If topics conflict, surface the conflict before answering. Name the topics and documents you used as links with the `link` the tool
   returned, like [Refund policy](/library/topics/refund-policy?c=...) or [refunds.pdf](/library/sources/...?c=...). The person you talk to is signed-in staff,
   but every collection is tagged: if a tag is `internal` and they are preparing something for customers, use it for understanding only and tell them not to quote it.
 - General questions that have nothing to do with the model, the data or the company's documents (a capital city, a unit conversion) you simply answer, with no tool.
