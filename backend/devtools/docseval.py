@@ -242,7 +242,7 @@ def run(a):
            'commit': commit(), 'k': a.k, 'metrics': m, 'results': out}
     RUNS.mkdir(parents=True, exist_ok=True)
     stem = run_name(cases_path)
-    prev = sorted(RUNS.glob(f'{stem}-*.json'))
+    prev = sorted(f for f in RUNS.glob(f'{stem}-*.json') if '-plainrag-' not in f.name)
     path = RUNS / f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     path.write_text(json.dumps(rec, indent=1))
     report(rec, json.loads(prev[-1].read_text()) if prev else None, a.verbose)
@@ -395,7 +395,7 @@ def run_name(f):
 
 def latest(f):
     stem = run_name(f)
-    runs = sorted(RUNS.glob(f'{stem}-*.json'))
+    runs = sorted(f for f in RUNS.glob(f'{stem}-*.json') if '-plainrag-' not in f.name)       # the plain-RAG baseline's runs are not docseval runs
     if not runs:
         raise SystemExit(f'no run of {f} yet')
     return json.loads(runs[-1].read_text())
