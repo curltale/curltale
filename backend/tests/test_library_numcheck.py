@@ -45,3 +45,9 @@ def test_grouping_times_fractions_and_other_digits():
     assert numcheck.unsupported('# P\n\nAt 19:30.', ['at 19:00']) == ['19:30']
     assert numcheck.unsupported('# P\n\nA 50% or 0.5 share.', ['a ½ share']) == []
     assert numcheck.unsupported('# P\n\n٣ days.', ['three days']) == []
+
+
+def test_an_id_in_the_evidence_supports_no_number():
+    cited = 'Refunds are paid [source: 5e6d312e-920c-40ff-8729-4d5c2c2698fb] soon.'      # its digit groups read as 5, 920, 40, 8729
+    assert numcheck.unsupported('A refund is paid within 5 days.', [cited]) == ['5']
+    assert not numcheck.values(cited)

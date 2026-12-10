@@ -24,6 +24,7 @@ _NUM = re.compile(r'(?<![\w])\d+(?:[.,]\d+)*')
 _TIME = re.compile(r'(?<![\w:])(\d{1,2}):(\d{2})(?![\w:])')
 _AMPM = re.compile(r'(?<![\w])(\d{1,2})(?::\d{2})?\s*([ap])\.?\s?m\b\.?', re.I)
 _CODE = re.compile(r'\b[A-Za-z]{1,10}[-_]?\d+(?:\.\d+)*[A-Za-z0-9]*\b')
+_ID = re.compile(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b')     # a UUID (citations, links) states no number
 _STEP = re.compile(r'(?m)^\s*(\d+)[.)]\s|^#{1,6}\s*(?:[^\W\d_]+\s+)?(\d+)\b')
 _FRACTIONS = {'½': ('0.5', '50'), '¼': ('0.25', '25'), '¾': ('0.75', '75')}
 _NOISE = [re.compile(p) for p in (
@@ -86,7 +87,7 @@ def _canon(x):
 
 def values(text):
     """The numbers a text states, each in its canonical forms, with the numbers its month names, number words and times stand for."""
-    text = text or ''
+    text = _ID.sub(' ', text or '')
     out = set()
     for m in _GROUPED.finditer(text):
         out |= _canon(m.group(0))
@@ -120,7 +121,7 @@ def unsupported(page, sources):
     low = ''
     for s in sources:
         have |= values(s)
-        low += '\n' + (s or '').lower()
+        low += '\n' + _ID.sub(' ', s or '').lower()
     have |= {_ascii_digits(x).lstrip('0') or '0' for m in _STEP.finditer(page or '') for x in m.groups() if x}     # "step 5" of its own list
     page = _plain(page or '')
     out = []
