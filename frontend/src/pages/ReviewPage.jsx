@@ -5,7 +5,8 @@ import SafeMarkdown from '../components/SafeMarkdown.jsx'
 import { Pill } from '../components/ui.jsx'
 import { useStudio } from '../context.jsx'
 
-const KIND = { contradiction: ['Contradicts what the page says', 'warn'], duplicate_topic: ['Probably the same subject as another topic', 'accent'] }
+const KIND = { contradiction: ['Contradicts what the page says', 'warn'], duplicate_topic: ['Probably the same subject as another topic', 'accent'],
+  missing_facts: ['Leaves out verified facts', 'warn'], unsupported_numbers: ['States numbers its documents do not', 'warn'] }
 
 function Section({ title, hint, count, children }) {
   return (
@@ -125,8 +126,8 @@ export function ConflictPage() {
         <button className="btn danger" disabled={!!busy} onClick={() => act('reject', undefined, 'reject')}>{busy === 'reject' ? 'Rejecting…' : 'Reject'}</button></div>}
       {open && !canWrite && <p className="small muted">You can read this but not decide: that needs write access and the editor role.</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start' }}>
-        {k.kind === 'contradiction' && <div className="card" style={{ flex: '1 1 380px', minWidth: 0 }}><div className="small muted" style={{ marginBottom: 6 }}>{open ? 'Published now' : 'Published when this was decided'}</div><div className="article">{d.current ? <SafeMarkdown sources={{ cid, names: d.source_names }} topics={{ cid }}>{d.current}</SafeMarkdown> : <p className="muted">Nothing published.</p>}</div></div>}
-        <div className="card" style={{ flex: '1 1 380px', minWidth: 0, borderColor: 'var(--accent)' }}><div className="small muted" style={{ marginBottom: 6 }}>{k.kind === 'contradiction' ? (open ? 'As it would become' : 'The change as it was reviewed') : 'The new topic'}</div><div className="article">{d.proposed && <SafeMarkdown sources={{ cid, names: d.source_names }} topics={{ cid }}>{d.proposed}</SafeMarkdown>}</div></div>
+        {k.kind !== 'duplicate_topic' && <div className="card" style={{ flex: '1 1 380px', minWidth: 0 }}><div className="small muted" style={{ marginBottom: 6 }}>{open ? 'Published now' : 'Published when this was decided'}</div><div className="article">{d.current ? <SafeMarkdown sources={{ cid, names: d.source_names }} topics={{ cid }}>{d.current}</SafeMarkdown> : <p className="muted">Nothing published.</p>}</div></div>}
+        <div className="card" style={{ flex: '1 1 380px', minWidth: 0, borderColor: 'var(--accent)' }}><div className="small muted" style={{ marginBottom: 6 }}>{k.kind !== 'duplicate_topic' ? (open ? 'As it would become' : 'The change as it was reviewed') : 'The new topic'}</div><div className="article">{d.proposed && <SafeMarkdown sources={{ cid, names: d.source_names }} topics={{ cid }}>{d.proposed}</SafeMarkdown>}</div></div>
         <div className="card" style={{ flex: '1 1 300px', minWidth: 0 }}>
           <strong>New claims</strong>
           {d.new_claims.map((c) => (

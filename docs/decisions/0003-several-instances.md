@@ -1,6 +1,6 @@
 # 0003. Curltale runs as several instances (Kubernetes and OpenShift ready)
 
-Status: proposed (December 2026). The direction is agreed; decisions 12 to 17 and the implementation notes are first drafts, to be reviewed in
+Status: proposed (December 2026). The direction is agreed; decisions 12 to 18 and the implementation notes are first drafts, to be reviewed in
 depth before anything is built.
 
 ## Context
@@ -69,6 +69,10 @@ in an S3 bucket. Other state lives inside one process and does not:
    Compose file, which OpenShift's default security policy does not allow. The chart ships a dedicated security context constraint that an
    administrator grants to that deployment only; without it, the browser service is not deployed (web pages are then fetched without JavaScript,
    as when the service is off). Running Chromium without its sandbox is not offered by default.
+18. **A returned job resumes by stage** (moved from [0000](0000-retrieval-quality.md), decision 18). Ingesting a document runs extraction, wiki
+   writing, verification, analysis and topic writing; each stage records its result, and a job that returns to the queue (a worker killed in a
+   rolling upgrade or scaled down) continues from the last finished stage instead of starting over and paying for the model calls again. With one
+   process it matters only after a crash; with several workers it happens at every upgrade.
 
 ## Implementation notes (first draft)
 
@@ -76,7 +80,7 @@ in an S3 bucket. Other state lives inside one process and does not:
   where configured, object storage. The current `/api/health` stays for Docker Compose.
 - **Graceful shutdown**: on termination, a web instance stops accepting requests and finishes the current ones within the grace period; a worker
   stops taking jobs and finishes or releases the running ones (jobs already hold a lease renewed by a heartbeat, so a killed worker's job returns to
-  the queue when the lease runs out).
+  the queue when the lease runs out, and resumes from its last finished stage: decision 18).
 - **Logs and metrics**: logs go to standard output as JSON lines (time, level, request, caller, duration, no secrets, no row content); a Prometheus
   endpoint exposes requests, latencies, queue length and age, job outcomes, query times and errors per connection, and model calls.
 - **Resources**: chart defaults per deployment (the app with the local embedding model needs about 2 GB of memory; with a shared embedding service

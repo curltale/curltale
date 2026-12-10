@@ -429,7 +429,7 @@ TOPIC_TYPES = [('Concept',
   '[Synonyms, antonyms, parent concepts, or closely related vocabulary.]\n'
   '\n'
   '## Example\n'
-  '[A concrete usage example showing the term in context.]\n')]
+  '[A concrete usage example showing the term in context, with the documents\' own figures.]\n')]
 
 RELATION_TYPES = [('has_part',
   'part_of',

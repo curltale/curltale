@@ -142,7 +142,7 @@ def build(a):
     cols = http.json('GET', '/api/library/collections')['collections']
     col = next((c for c in cols if c['slug'] == slug), None)
     if not col:
-        col = http.json('POST', '/api/library/collections', {'name': f'eval-{name}', 'usage': 'internal', 'manager': user,
+        col = http.json('POST', '/api/library/collections', {'name': f'eval-{name}', 'usage': 'internal', 'manager': user, 'language': a.language or None,
                                                              'description': f'Evaluation corpus {name} (devtools/docseval.py). Not for agents in production.'})
         print('collection created:', col['slug'])
         if col['slug'] != slug:
@@ -433,6 +433,7 @@ def main():
     b.add_argument('--base', required=True)
     b.add_argument('--corpus', required=True, help='a folder with docs/ and cases.yaml, e.g. evals/quillmont')
     b.add_argument('--collection', help='collection slug (default eval-<corpus folder>)')
+    b.add_argument('--language', help='the new collection\'s language (a text search language: italian, german...); default: the installation\'s')
     b.add_argument('--wait', type=int, default=3600, help='seconds to wait for processing')
     b.add_argument('--pause', type=float, default=0.4, help='seconds between requests (instances rate limit one address)')
     r = sub.add_parser('run')

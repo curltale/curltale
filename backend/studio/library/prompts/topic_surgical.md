@@ -78,6 +78,7 @@ say there is no disagreement.
 
 ## Rules
 
+- Keep the page in its own language, whatever the language of these instructions.
 - Make the minimum changes necessary. Do not restructure, rewrite sections, or
   improve phrasing beyond what the task requires.
 - Preserve all internal links unless the linked content itself is being removed.

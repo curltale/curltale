@@ -117,6 +117,8 @@ it), `governs` (a rule or policy that applies to it) or `uses` (concerns it as a
 
 ## Rules
 
+- Write titles, summaries, aliases and claims in the language of the source
+  page, whatever the language of these instructions.
 - Use search_topics before deciding. Do not create a new topic when an existing
   one covers the same subject.
 - Prefer a small number of high-value topics over many tiny topics.

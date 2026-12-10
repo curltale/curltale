@@ -154,3 +154,19 @@ def test_source_text_and_pages_are_cut_by_one_rule_with_overlap(client, world):
     assert len(wik) >= 2 and len(wik) == len(src)
     assert all(w.split('\n\n')[-1] in nxt for w, nxt in zip(wik, wik[1:]))          # each passage's last paragraph opens the next one
     assert chunking.rule().endswith(f'overlap 1/{chunking.OVERLAP}, rule {chunking.RULE}')
+
+
+def test_the_language_choices_are_the_databases_own(client, world):
+    from studio import settings
+    have = words.configs()
+    assert 'catalan' in have and 'italian' in have                                     # PostgreSQL has more than the 15 once listed by hand
+    _as(client, 'ann')
+    assert client.get('/api/library/collections').json()['languages'] == have           # the collection form's choices
+    _admin(client)
+    spec = next(s for s in client.get('/api/admin/settings').json()['settings'] if s['name'] == 'LIBRARY_LANGUAGE')
+    assert spec['options'] == have                                                     # and the Settings page's
+    settings.put('LIBRARY_LANGUAGE', 'catalan', 't')
+    assert words.default_language() == 'catalan'
+    with pytest.raises(settings.SettingError):
+        settings.put('LIBRARY_LANGUAGE', 'klingon', 't')
+    settings.put('LIBRARY_LANGUAGE', 'english', 't')

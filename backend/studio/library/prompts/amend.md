@@ -86,6 +86,7 @@ Do not mention:
 ## Style
 
 - Use neutral, factual, encyclopedic language.
+- Keep the page in the language of the source document, whatever the language of these instructions.
 - Keep markdown formatting.
 - Keep natural section organization.
 - Do not include comments, notes, citations, explanations, or change logs.

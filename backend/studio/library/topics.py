@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from .. import config, embeddings, llm, settings, vectors
 from ..db import conn, J
-from . import index, retrieval, scope as S, vocab, wiki
+from . import index, numcheck, retrieval, scope as S, vocab, wiki, words
 
 PROMPTS = Path(__file__).parent / 'prompts'
 MAX_TOPICS, MAX_CLAIMS = 12, 80                    # at most 12 topics per source
@@ -31,36 +31,41 @@ def norm(text):
 
 
 # ---------------------------------------------------------------- does a page still state its facts
-_NUM = re.compile(r'\d+(?:[.,]\d+)*')
-_CODE = re.compile(r'\b[A-Za-z]+[-_]?\d+[A-Za-z0-9]*\b|\b[A-Z]{2,}\b')
-_STOP = set("""about above after again against also because been before being below between both cannot could does doing down during each from
-further have having here into itself just more most must only other over same shall should some such than that their them then there these they
-this those through under until very were what when where which while whom will with within without would your every either neither once whether
-upon onto""".split())
+_ACRONYM = re.compile(r'\b[A-Z]{2,}\b')
 STATED = 0.6                                       # share of a fact's words a page must contain (measured: no false alarm on 775 published facts)
 
 
-def _words(text):
-    return {w[:5] for w in re.findall(r'[a-z][a-z0-9]+', (text or '').lower()) if len(w) >= 4 and w not in _STOP}   # a crude stem: suspended ~ suspension
+def _lexemes(cfg, texts):
+    """The words of each text as the collection's language reduces them (PostgreSQL text search: common words dropped, words to their stem:
+    suspended ~ suspension, rimborsi ~ rimborso), without numbers, which are compared as values."""
+    with conn() as c:
+        rows = c.execute("SELECT i, coalesce(tsvector_to_array(to_tsvector(%s::regconfig, t)), '{}') AS w FROM unnest(%s::text[]) WITH ORDINALITY AS u(t, i)",
+                         (cfg, list(texts))).fetchall()
+    return [{w for w in r['w'] if not any(ch.isdigit() for ch in w)} for r in sorted(rows, key=lambda r: r['i'])]
 
 
-def stated(page, texts):
-    """Does the page state a fact? Deterministic, no model: every number and code of the fact is on the page, and most of its words (by stem). Tried
-    on the claim and on each of its quotes; the best one counts."""
-    nums = {x.replace(',', '') for x in _NUM.findall(page or '')}
-    low, words = (page or '').lower(), _words(page)
-
-    def score(t):
-        if any(x.replace(',', '') not in nums for x in _NUM.findall(t)) or any(c.lower() not in low for c in _CODE.findall(t)):
-            return 0.0
-        w = _words(t)
-        return sum(x in words for x in w) / len(w) if w else 1.0
-    return max((score(t) for t in texts if t and t.strip()), default=1.0) >= STATED
-
-
-def unstated(page, claims):
-    """The claims ({'n', 'text', 'quote'}) the page no longer states."""
-    return [cl for cl in claims if not stated(page, [cl['text'], *(cl.get('quote') or '').split('\n')])]
+def unstated(page, claims, cid=None):
+    """The claims ({'n', 'text', 'quote'}) the page no longer states. Deterministic, no model: a fact is stated when every number, date and code it
+    has is on the page (compared as values, numcheck.py), its acronyms are, and at least STATED of its words (by stem, in the collection's
+    language). Tried on the claim and on each line of its quotes; the best one counts."""
+    if not claims:
+        return []
+    with conn() as c:
+        cfg = words.language(c, cid) if cid else words.default_language()
+    tries = [[t for t in [cl['text'], *(cl.get('quote') or '').split('\n')] if t and t.strip()] for cl in claims]
+    lex = _lexemes(cfg, [page or ''] + [t for ts in tries for t in ts])
+    on_page, low, i, out = lex[0], (page or '').lower(), 1, []
+    for cl, ts in zip(claims, tries):
+        best = 0.0 if ts else 1.0
+        for t in ts:
+            w = lex[i]
+            i += 1
+            if numcheck.unsupported(t, [page]) or any(a.lower() not in low for a in _ACRONYM.findall(t)):
+                continue
+            best = max(best, sum(x in on_page for x in w) / len(w) if w else 1.0)
+        if best < STATED:
+            out.append(cl)
+    return out
 
 
 def kept_claims(c, tid, sid=None):
@@ -445,26 +450,55 @@ def _candidate_json(topic):
             'links': [{'target_title': l['target'], 'relation_type': l['relation'], 'context': l.get('context', '')} for l in topic.get('links') or []]}
 
 
-def write_checked(cid, sid, topic, source_markdown, existing_markdown, keep, **kw):
-    """write_topic_markdown, then the check that the page still states every fact in `keep` (claims {'n', 'text', 'quote'}); a page that leaves some
-    out is written once more with those facts named. -> (page, the facts it still leaves out)."""
+_UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+
+def unsupported_numbers(cid, sid, markdown, source_markdown, existing_markdown='', evidence=()):
+    """The numbers, dates and codes a topic page states that none of its evidence contains (record 0000, decision 16). The evidence: this source's
+    page, the page as it was, the approved pages of the sources it cites, their names and dates, and the pages of the topics it links to."""
+    ids = sorted({str(sid)} | set(_UUID.findall(markdown or '')) - {'None'})
+    texts = [source_markdown or '', existing_markdown or '', *evidence]
+    with conn() as c:
+        for r in c.execute("SELECT s.name, s.title, w.markdown FROM library.source s LEFT JOIN LATERAL (SELECT markdown FROM library.wiki_version w WHERE w.source_id=s.id "
+                           "ORDER BY version DESC LIMIT 1) w ON s.wiki_status='approved' WHERE s.collection_id=%s AND s.id::text = ANY(%s)", (cid, ids)).fetchall():
+            texts += [r['name'] or '', r['title'] or '', r['markdown'] or '']
+    texts += list(added_dates(cid, ids).values())
+    for slug in set(re.findall(r'\]\(([a-z0-9][a-z0-9-]*)\)', markdown or '')):
+        t = find(cid, slug)
+        if t:
+            texts.append(current_markdown(t['id']) or '')
+    return numcheck.unsupported(markdown, texts)
+
+
+def unsupported_text(bad):
+    return f"This version states numbers, dates or codes that none of its documents contains: {', '.join(bad)}."
+
+
+def write_checked(cid, sid, topic, source_markdown, existing_markdown, keep, evidence=(), **kw):
+    """write_topic_markdown, then two checks: the page still states every fact in `keep` (claims {'n', 'text', 'quote'}), and it states no number,
+    date or code its evidence lacks. A page that fails either is written once more with the facts or numbers named, and the better one is kept.
+    `evidence`: more texts its numbers may come from (the held version a person approved). -> (page, the facts it still leaves out, the numbers it
+    still states without evidence)."""
     md = write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown, **kw)
-    lost = unstated(md, keep) if keep else []
-    if lost:
-        again = write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown, **{**kw, 'flags': None, 'must_state': lost})
-        still = unstated(again, keep)
-        if len(still) < len(lost):
-            md, lost = again, still
-    return md, lost
+    lost = unstated(md, keep, cid) if keep else []
+    bad = unsupported_numbers(cid, sid, md, source_markdown, existing_markdown, evidence)
+    if lost or bad:
+        again = write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown, **{**kw, 'flags': None, 'must_state': lost or None, 'unsupported': bad or None})
+        still = unstated(again, keep, cid) if keep else []
+        bad2 = unsupported_numbers(cid, sid, again, source_markdown, existing_markdown, evidence)
+        if len(still) + len(bad2) < len(lost) + len(bad):
+            md, lost, bad = again, still, bad2
+    return md, lost, bad
 
 
 def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='', old_claims=None, flags=None, strict=False, suspect=None, must_state=None,
-                         replaced=None, outdated=None):
+                         replaced=None, outdated=None, unsupported=None):
     """The topic page, written (or amended) from the candidate and the full verified source wiki, with tools to read related topics and other approved
     source wikis of the collection. Output that is not a Markdown page falls back to a plain page built from the candidate. Disagreements the writer
     reports with flag_conflict are appended to `flags` (a list) when one is given. `suspect`: statements of the existing page the new evidence states
     differently with the same date (the writer decides). `must_state`: verified facts a first attempt left out. `replaced`: facts of the existing
-    page this newer source replaces; `outdated`: statements of this source a newer document already replaced (decision 15)."""
+    page this newer source replaces; `outdated`: statements of this source a newer document already replaced (decision 15); `unsupported`: numbers,
+    dates or codes a first attempt stated that no evidence contains (decision 16)."""
     parts = []
     if existing_markdown:
         parts.append(f'Existing topic page (enrich and amend this — do not drop cited facts unless the new evidence supersedes them):\n\n{existing_markdown}\n\n---')
@@ -488,6 +522,10 @@ def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='',
     if must_state:
         parts.append('A first version of this page left out these verified facts. State each of them, unless the new source evidence replaces it:\n\n'
                      + '\n'.join(f"- {c['text']}" for c in must_state) + '\n\n---')
+    if unsupported:
+        parts.append('A first version of this page stated these numbers, dates or codes, and none of the evidence contains them: '
+                     + ', '.join(unsupported) + '. Correct each from the evidence or leave it out. An example uses the documents\' own figures; '
+                     'do not invent figures or compute new ones.\n\n---')
     added = added_dates(cid, [sid]).get(str(sid), '') if sid else ''
     parts.append(f"Source id: {sid}" + (f" (dated {added}, the newest evidence here unless a source above is dated later)" if added else '') + f"\n\nTopic candidate JSON:\n{json.dumps(_candidate_json(topic), indent=2, ensure_ascii=False)}\n\nVerified source wiki evidence:\n\n{source_markdown}")
     system = (PROMPTS / 'topic_writer.md').read_text().replace('{{title}}', topic['title']).replace('{{type_template}}', _template(cid, topic.get('topic_type') or ''))
@@ -716,7 +754,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
         flags = []
         known = {norm(x['text']) for x in keep}
         keep += [{'n': None, 'text': cl['text'], 'quote': cl['quote']} for cl in t['claims'] if norm(cl['text']) not in known]
-        md, lost = write_checked(cid, sid, {**t, 'slug': slug, 'topic_type': stored_type}, markdown, existing_md, keep,
+        md, lost, bad = write_checked(cid, sid, {**t, 'slug': slug, 'topic_type': stored_type}, markdown, existing_md, keep,
                                  old_claims=[dict(x) for x in old_claims] or None, flags=flags, suspect=suspect,
                                  replaced=[r['text'] for r in replaced] or None, outdated=[o['text'] for o, _ in outdated] or None)
         if flags:                                                                      # the writer found a disagreement the dates do not settle: a person decides
@@ -724,6 +762,8 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
             conflict = {**conflict, 'text': f"{conflict['text']} {text}"} if conflict else {'kind': 'contradiction', 'n': suspect_n, 'dup': None, 'text': text}
         if lost:                                                                       # the page would lose verified facts: a person decides
             conflict = {**conflict, 'text': f"{conflict['text']} {missing_text(lost)}"} if conflict else {'kind': 'missing_facts', 'n': None, 'dup': None, 'text': missing_text(lost)}
+        if bad:                                                                        # the page states numbers no document holds: a person decides
+            conflict = {**conflict, 'text': f"{conflict['text']} {unsupported_text(bad)}"} if conflict else {'kind': 'unsupported_numbers', 'n': None, 'dup': None, 'text': unsupported_text(bad)}
         if conflict and not held:
             if is_new:
                 with conn() as c:
@@ -794,7 +834,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
             except Exception:
                 out = None
             with conn() as c:
-                lost = unstated(out, kept_claims(c, tid, sid)) if out else []
+                lost = unstated(out, kept_claims(c, tid, sid), cid) if out else []
                 base = _published_version(c, tid)
             if out and (flags or lost):
                 hold(cid, tid, out, f'Revised after source {sid} dropped this topic', flags, base, lost=lost)
@@ -880,7 +920,7 @@ def approve(cid, conflict_id, user):
         current, rewrite = _approval_plan(c, k)
         row = c.execute('SELECT title, topic_type, summary, slug FROM library.topic WHERE id=%s', (tid,)).fetchone()
         # a change held because it no longer states some facts: approving it withdraws them (the review listed them)
-        gone = {x['n'] for x in unstated(held['markdown'], kept_claims(c, tid, sid))} if k['kind'] == 'missing_facts' else set()
+        gone = {x["n"] for x in unstated(held["markdown"], kept_claims(c, tid, sid), cid)} if k['kind'] == 'missing_facts' else set()
     markdown = held['markdown']
     if rewrite:                                                                        # the held page was written beside a page that has since changed
         if not (llm.available() and S.trusted(cid).allow_ai):
@@ -890,9 +930,12 @@ def approve(cid, conflict_id, user):
         with conn() as c:
             keep = [x for x in kept_claims(c, tid, sid) if x['n'] != k['contradicts_n'] and x['n'] not in gone]   # a contradicted or withdrawn one may go
         keep += [{'n': p['n'], 'text': p['text'], 'quote': p['quote']} for p in pending]
-        markdown, lost = write_checked(cid, sid, cand, wiki_md or markdown, current_markdown(tid), keep, strict=True)
+        # what a person approved stands: the numbers of the held version count as evidence when the page is written again on top of a newer one
+        markdown, lost, bad = write_checked(cid, sid, cand, wiki_md or markdown, current_markdown(tid), keep, evidence=[held['markdown']], strict=True)
         if lost:
             raise WriterFailed(f'the page written again leaves out verified facts, so nothing was published: {missing_text(lost)}'[:600])
+        if bad:
+            raise WriterFailed(f'the page written again states numbers no document contains, so nothing was published: {", ".join(bad)}'[:600])
     with conn() as c:
         if c.execute('SELECT status FROM library.topic_conflict WHERE id=%s FOR UPDATE', (conflict_id,)).fetchone()['status'] != 'open':
             raise LookupError('no such open conflict')                                 # decided by someone else while the page was written

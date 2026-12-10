@@ -406,11 +406,12 @@ CREATE TABLE IF NOT EXISTS library.question_miss (
 );
 CREATE INDEX IF NOT EXISTS question_miss_collection ON library.question_miss (collection_id, created_at DESC);
 
--- a held change can be a version that no longer states verified facts (decision record 0000, build step 2b)
+-- a held change can be a version that no longer states verified facts (decision record 0000, build step 2b), or one that states numbers no
+-- document contains (decision 16)
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='topic_conflict_kind_check' AND pg_get_constraintdef(oid) LIKE '%missing_facts%') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='topic_conflict_kind_check' AND pg_get_constraintdef(oid) LIKE '%unsupported_numbers%') THEN
     ALTER TABLE library.topic_conflict DROP CONSTRAINT IF EXISTS topic_conflict_kind_check;
-    ALTER TABLE library.topic_conflict ADD CONSTRAINT topic_conflict_kind_check CHECK (kind IN ('contradiction', 'duplicate_topic', 'missing_facts'));
+    ALTER TABLE library.topic_conflict ADD CONSTRAINT topic_conflict_kind_check CHECK (kind IN ('contradiction', 'duplicate_topic', 'missing_facts', 'unsupported_numbers'));
   END IF;
 END $$;
 

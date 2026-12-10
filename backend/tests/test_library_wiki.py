@@ -274,3 +274,24 @@ def test_the_checker_reviews_its_own_findings_once_and_drops_the_ones_it_calls_s
     _run()
     w = _wiki(client, a, sid)
     assert w['source']['wiki_status'] == 'approved' and len(w['versions']) == 1 and [c['verdict'] for c in w['checks']] == ['PASS']
+
+
+def test_a_number_the_document_lacks_fails_the_check_even_when_the_verifier_passes_it(client, world, ai):
+    a = world['a']['id']
+    f = ai(Fake([PASS], pages=['# Refunds\n\nYearly plans are refundable within 45 days.'], amended='# Refunds\n\nYearly plans are refundable within thirty days.'))
+    _as(client, 'ann'); sid = _upload(client, a, 'policy.md', DOC).json()['id']
+    _run()
+    assert _src(client, a)['wiki_status'] == 'approved'
+    w = _wiki(client, a, sid)
+    assert w['version'] == 2 and '45' not in w['markdown']                                                        # corrected by the writer
+    assert [(c['version'], c['round'], c['verdict']) for c in w['checks']] == [(1, 0, 'FAIL'), (2, 1, 'PASS')]
+    assert w['checks'][0]['issues'] == [{'wiki_text': '45', 'type': 'NUMBER', 'reason': '"45" does not appear in the document: correct it from the document or remove it.', 'evidence_chunks': []}]
+
+
+def test_a_number_still_unsupported_after_the_last_round_leaves_the_page_for_a_person(client, world, ai, monkeypatch):
+    a = world['a']['id']
+    monkeypatch.setattr(settings, 'get', (lambda real: lambda k, *x: 1 if k == 'MAX_AMENDMENT_ROUNDS' else real(k, *x))(settings.get))
+    ai(Fake([PASS], pages=['# Refunds\n\nYearly plans are refundable within 45 days.'], amended='# Refunds\n\nYearly plans are refundable within 40 days.'))
+    _as(client, 'ann'); _upload(client, a, 'policy.md', DOC)
+    _run()
+    assert _src(client, a)['wiki_status'] == 'needs_review'

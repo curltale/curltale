@@ -16,6 +16,23 @@ LOCKED = os.environ.get('SETTINGS_LOCKED', '').lower() in ('1', 'true', 'yes')
 TTL = 5                                                            # seconds a read value is reused (other app processes pick changes up within this)
 
 # name: (group, label, type, min, max, help). The default is the config value of the same name (env, else built-in).
+# the languages word search can use: PostgreSQL's text search configurations (read from the database; this list if it cannot be read)
+TEXT_SEARCH_FALLBACK = ('english', 'simple', 'danish', 'dutch', 'finnish', 'french', 'german', 'hungarian', 'italian', 'norwegian', 'portuguese', 'romanian',
+                        'russian', 'spanish', 'swedish', 'turkish')
+
+
+def _text_search_languages():
+    try:
+        from .library import words
+        return tuple(words.configs()) or TEXT_SEARCH_FALLBACK
+    except Exception:
+        return TEXT_SEARCH_FALLBACK
+
+
+def _options(lo):
+    return tuple(lo()) if callable(lo) else lo
+
+
 SPECS = {
     'LLM_BASE_URL': ('AI', 'AI endpoint address', 'str', None, None, 'Any OpenAI-compatible server: https://openrouter.ai/api/v1, a LiteLLM gateway, Ollama (http://host:11434/v1), vLLM...'),
     'OPENROUTER_API_KEY': ('AI', 'API key', 'secret', None, None, 'Key for the endpoint above (stored encrypted). Optional for servers that need none, such as a local Ollama. Used by Alfred, the demo-data builder and remote embeddings.'),
@@ -49,7 +66,7 @@ SPECS = {
     'CONVERTER_URL': ('Library', 'Document converter address', 'str', None, None, 'The optional LibreOffice container (docker-compose.converter.yml), e.g. http://converter:3000. It draws PowerPoint slides whose diagram is built from shapes, and EMF or WMF pictures. Empty: those figures are counted as needing the converter; everything else is read as usual.'),
     'CONVERTER_TOKEN': ('Library', 'Document converter password', 'secret', None, None, 'The password set as CONVERTER_TOKEN on the converter container.'),
     'OCR_LOCAL': ('Library', 'Local OCR when no AI model reads a page', 'bool', None, None, 'Reads scanned pages and images with Tesseract on this server when no OCR model is set, the collection does not allow AI, or the model fails on a page. Nothing leaves the server. It misreads more than an AI model: pages it keeps are marked local OCR. Off: such pages are skipped with a note.'),
-    'LIBRARY_LANGUAGE': ('Library', 'Language of the documents', 'enum', ('english', 'simple', 'danish', 'dutch', 'finnish', 'french', 'german', 'hungarian', 'italian', 'norwegian', 'portuguese', 'romanian', 'russian', 'spanish', 'swedish', 'turkish'), None,
+    'LIBRARY_LANGUAGE': ('Library', 'Language of the documents', 'enum', lambda: _text_search_languages(), None,
                          'For word search: common words are ignored and words are reduced to their stem (refunds finds refund). simple: no language, for collections in several languages. A collection can set its own. Changing it rewrites the word index in the background.'),
     'OCR_LOCAL_LANGUAGES': ('Library', 'Languages for local OCR', 'str', None, None, 'Tesseract language codes, e.g. eng or eng,ita. Only languages installed in the image are used (the image has English; see the install guide to add others).'),
     'OCR_LOCAL_MIN_CONFIDENCE': ('Library', 'Least confidence for a page read by local OCR (%)', 'int', 0, 100, 'A page read with less is left out with a note rather than used as a source: a misread figure would otherwise pass the check against the document.'),
@@ -205,8 +222,8 @@ def _coerce(name, value):
                 raise SettingError(f'{label}: too long')
     except (TypeError, ValueError):
         raise SettingError(f'{label}: expected {"on/off" if kind == "bool" else "a whole number" if kind == "int" else "a number" if kind == "float" else "a value"}')
-    if kind == 'enum' and v not in lo:
-        raise SettingError(f'{label}: one of {", ".join(lo)}')
+    if kind == 'enum' and v not in _options(lo):
+        raise SettingError(f'{label}: one of {", ".join(_options(lo))}')
     if lo is not None and kind in ('int', 'float') and not lo <= v <= hi:
         raise SettingError(f'{label}: between {lo} and {hi}')
     return v
@@ -221,7 +238,7 @@ def listing():
     for name, (group, label, kind, lo, hi, help_) in SPECS.items():
         v = get(name)
         env = os.environ.get(name)
-        out.append({'name': name, 'group': group, 'label': label, 'type': kind, 'min': None if kind == 'enum' else lo, 'max': hi, 'options': list(lo) if kind == 'enum' else None, 'help': help_,
+        out.append({'name': name, 'group': group, 'label': label, 'type': kind, 'min': None if kind == 'enum' else lo, 'max': hi, 'options': list(_options(lo)) if kind == 'enum' else None, 'help': help_,
                     'value': None if kind == 'secret' else v, 'is_set': bool(v) if kind == 'secret' else None, 'source': source(name), 'editable': editable(name),
                     'env': None if env in (None, '') or name in STORE_KEY else ('set' if kind == 'secret' else env)})
     return {'locked': LOCKED, 'settings': out}

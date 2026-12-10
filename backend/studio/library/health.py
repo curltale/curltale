@@ -37,13 +37,14 @@ def run(cid, user=None):
             if r['page'] is None or topics.norm(r['quote']) not in topics.norm(r['page']):
                 add('warn', 'quote_missing', f"Statement {r['n']} of '{r['slug']}' quotes '{r['name']}', whose page no longer says it.", topic=r['slug'], source=str(r['sid']))
         # a verified statement the topic's published page does not state (a rewrite left it out): readers do not see it
-        pages = {}
+        per_topic = {}
         for r in c.execute("SELECT t.id, t.slug, cl.n, cl.text, string_agg(cs.quote, E'\\n') AS quote FROM library.claim cl JOIN library.topic t ON t.id=cl.topic_id "
                            "LEFT JOIN library.claim_source cs ON cs.claim_id=cl.id WHERE cl.collection_id=%s AND cl.status='active' AND t.status='active' "
                            "GROUP BY t.id, t.slug, cl.n, cl.text ORDER BY t.slug, cl.n", (cid,)).fetchall():
-            if r['id'] not in pages:
-                pages[r['id']] = topics.current_markdown(r['id'])
-            if pages[r['id']] and topics.unstated(pages[r['id']], [r]):
+            per_topic.setdefault(r['id'], []).append(r)
+        for tid, rows in per_topic.items():
+            page = topics.current_markdown(tid)
+            for r in topics.unstated(page, rows, cid) if page else []:
                 add('warn', 'fact_not_on_page', f"Statement {r['n']} of '{r['slug']}' is verified but its page does not state it: {r['text'][:200]}", topic=r['slug'])
         sp = vectors.spec(config.EMBEDDING_DIM)
         try:

@@ -48,11 +48,18 @@ Default structure (used when no type template is provided):
 ## Sources
 
 Rules:
+- Write the page in the language of the source evidence (and of the existing
+  page), whatever the language of these instructions.
 - Write by topic, not by source.
 - Preserve useful aliases, scope notes, limitations, and operational details
   when present. Disagreements between sources follow "Newer and older evidence"
   below.
 - Claims must be traceable to the supplied evidence.
+- Every number, amount, percentage, date and code on the page must be in the
+  evidence or on a topic you link to; the page is checked for this, and a page
+  that states one no document contains is held for a person. An example uses
+  the documents' own figures: do not invent figures for it ("if the bill is
+  300 EUR") and do not compute new ones (totals, differences, conversions).
 - Use source references like `` `[source: <source_id>]` `` (wrapped in backticks
   so they render as inline code); do not fabricate external URLs.
 - Keep the page useful for agents traversing knowledge: define the topic, list

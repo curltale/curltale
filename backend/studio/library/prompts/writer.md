@@ -50,6 +50,7 @@ Do not mention:
 - “this section explains”
 
 Use neutral, factual, encyclopedic language.
+Write the page in the language of the source document, whatever the language of these instructions.
 
 The result should read like a human-written source wiki page, not a summary of source structure.
 

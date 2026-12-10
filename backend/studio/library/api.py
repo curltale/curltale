@@ -66,7 +66,7 @@ class GrantBody(BaseModel):
 
 @router.get('/collections')
 def list_collections(sc=Depends(scope_of)):
-    return {'collections': S.visible(sc), 'usage_help': {'public': 'May be shared with customers.', 'internal': "For the agent's own understanding: do not quote it or refer to it with customers."}}
+    return {'collections': S.visible(sc), 'languages': words.configs(), 'usage_help': {'public': 'May be shared with customers.', 'internal': "For the agent's own understanding: do not quote it or refer to it with customers."}}
 
 
 @router.post('/collections')

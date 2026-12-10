@@ -271,7 +271,7 @@ def test_an_approval_lands_on_top_of_a_page_published_after_the_change_was_held(
     seen = {}
     def writer(cid, sid, cand, source_md, existing, *a_, strict=False, **kw):
         seen.update(existing=existing, strict=strict, claims=[x['text'] for x in cand['claims']])
-        return ('# Refund policy\n\n- A yearly plan is refundable within fourteen days. [c3]\n- A monthly plan ends with the billing period. [c2]\n'
+        return ('# Refund policy\n\n- A yearly plan is refundable within fourteen days. [c2]\n- A monthly plan ends with the billing period. [c2]\n'
                 '- Refunds are paid to the original card.\n')
     monkeypatch.setattr(topics, 'write_topic_markdown', writer)
     assert client.post(f"/api/library/collections/{a}/conflicts/{k['id']}/approve").json()['status'] == 'approving'
@@ -382,6 +382,44 @@ def test_an_update_that_drops_another_sources_fact_is_held_and_approving_it_with
     assert t['version'] == 2 and 'monthly plan' not in t['markdown']                   # a person accepted the page without it
     assert 2 not in [c['n'] for c in t['claims']]                                      # and the fact is withdrawn, not left active and unstated
 
+
+def _inventing(monkeypatch, times):
+    """The writer adds a figure no document holds, the first `times` times it is asked; the `unsupported` it was told each time is kept."""
+    real, told = topics.write_topic_markdown, []
+    def write(cid, sid, cand, source_md, existing='', **kw):
+        told.append(kw.get('unsupported'))
+        md = real(cid, sid, cand, source_md, existing, **kw)
+        return md.replace('## Sources', '- A refund of 300 EUR is paid within 5 days.\n\n## Sources') if len(told) <= times else md
+    monkeypatch.setattr(topics, 'write_topic_markdown', write)
+    return told
+
+
+def test_a_number_no_document_holds_is_written_again_and_left_out(client, world, gate, monkeypatch):
+    a = world['a']['id']
+    gate([analysis(dict(REFUNDS, links=[]))])
+    told = _inventing(monkeypatch, 1)
+    _as(client, 'ann'); _upload(client, a, 'one.md', DOC)
+    _run()
+    assert told == [None, ['300', '5']]                                                 # the second attempt was told which numbers have no document
+    t = _topic(client, a)
+    assert t['version'] == 1 and '300' not in t['markdown'] and not client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts']
+
+
+def test_a_number_no_document_holds_twice_holds_the_page_and_a_person_decides(client, world, gate, monkeypatch):
+    a = world['a']['id']
+    gate([analysis(dict(REFUNDS, links=[])), analysis(dict(REFUNDS, action='update', existing_slug='refund-policy', aliases=[], links=[]))])
+    _as(client, 'ann'); _upload(client, a, 'one.md', DOC)
+    _run()
+    told = _inventing(monkeypatch, 2)
+    _upload(client, a, 'two.md', DOC + OTHER)
+    _run()
+    assert told == [None, ['300', '5']]
+    ks = client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts']
+    assert len(ks) == 1 and ks[0]['kind'] == 'unsupported_numbers' and 'none of its documents contains: 300, 5.' in ks[0]['description']
+    assert _topic(client, a)['version'] == 1                                            # readers keep the page without the figure
+    client.post(f"/api/library/collections/{a}/conflicts/{ks[0]['id']}/approve")
+    _run()
+    assert _topic(client, a)['version'] == 2 and '300 EUR' in _topic(client, a)['markdown']    # a person accepted it as written
 
 def test_the_health_check_names_a_verified_fact_its_page_does_not_state(client, world, gate):
     a = world['a']['id']

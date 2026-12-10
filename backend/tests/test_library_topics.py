@@ -197,7 +197,7 @@ def test_topics_never_cross_collections(client, world, tfake):
     f = tfake([analysis(secret), analysis(REFUNDS)])
     with db.conn() as c:
         c.execute("INSERT INTO library.grant_ (collection_id, username, level) VALUES (%s,'ed','write') ON CONFLICT DO NOTHING", (b,))
-    _as(client, 'ed'); _upload(client, b, 'b.md', DOC + MARK_B.encode())
+    _as(client, 'ed'); _upload(client, b, f'b-{MARK_B}.md', DOC + MARK_B.encode())        # the marker on its page has a document behind it (decision 16)
     _run()
     assert 'secret-b' in _topics(client, b)
     _as(client, 'ann'); _upload(client, a, 'a.md', DOC)
@@ -506,18 +506,34 @@ def test_replacing_is_refused_when_it_would_change_nothing_or_is_not_a_file(clie
     assert client.get(f'/api/library/collections/{a}/sources/{sid}/wiki').json()['source']['kind'] == 'file'
 
 
-def test_a_page_states_a_fact_when_its_numbers_codes_and_most_words_are_there():
+def _stated(page, texts):
+    return not topics.unstated(page, [{'n': 1, 'text': texts[0], 'quote': '\n'.join(texts[1:])}])
+
+
+def test_a_page_states_a_fact_when_its_numbers_codes_and_most_words_are_there(client):
     page = ('# Credit notes\n\nA credit note is issued within 5 business days. Accounts that are suspended get no credit note until the debt is settled.\n'
             'Reason code RC-03 covers a duplicate charge.')
-    assert topics.stated(page, ['Suspended accounts receive no credit note until the outstanding debt is settled.'])
-    assert topics.stated(page, ['Credit notes are issued within 5 business days.'])
-    assert not topics.stated(page, ['Credit notes are issued within 10 business days.'])                    # a number that is not there
-    assert not topics.stated(page, ['RC-04 covers a duplicate charge.'])                                     # nor a code
-    assert not topics.stated(page.split('Accounts')[0], ['Suspended accounts receive no credit note until the outstanding debt is settled.'])
-    assert topics.stated(page, ['A paraphrase that misses.', 'Accounts that are suspended get no credit note until the debt is settled'])   # its quote counts too
+    assert _stated(page, ['Suspended accounts receive no credit note until the outstanding debt is settled.'])
+    assert _stated(page, ['Credit notes are issued within 5 business days.'])
+    assert _stated(page, ['Credit notes are issued within five business days.'])                            # a number word is its value
+    assert not _stated(page, ['Credit notes are issued within 10 business days.'])                    # a number that is not there
+    assert not _stated(page, ['RC-04 covers a duplicate charge.'])                                     # nor a code
+    assert not _stated(page.split('Accounts')[0], ['Suspended accounts receive no credit note until the outstanding debt is settled.'])
+    assert _stated(page, ['A paraphrase that misses.', 'Accounts that are suspended get no credit note until the debt is settled'])   # its quote counts too
     lost = topics.unstated(page.split('Accounts')[0], [{'n': 8, 'text': 'Suspended accounts receive no credit note until the outstanding debt is settled.', 'quote': ''}])
     assert [c['n'] for c in lost] == [8] and topics.missing_text(lost).endswith('(8) Suspended accounts receive no credit note until the outstanding debt is settled.')
 
+
+def test_the_fact_check_reads_words_in_the_collections_language(client, world, monkeypatch):
+    page = '# Rimborsi\n\nGli abbonamenti annuali sono rimborsabili entro trenta giorni dal 1 marzo 2026. Le note di credito richiedono un ticket.'
+    fact = 'Un abbonamento annuale è rimborsabile entro 30 giorni dal 2026-03-01.'
+    monkeypatch.setattr(topics.words, 'default_language', lambda: 'italian')
+    assert _stated(page, [fact])                                                                       # abbonamenti ~ abbonamento, trenta = 30, marzo = 3
+    assert not _stated(page, ['Un abbonamento annuale è rimborsabile entro 60 giorni.'])
+    a = world['a']['id']
+    with db.conn() as c:
+        c.execute("UPDATE library.collection SET language='german' WHERE id=%s", (a,))
+    assert not topics.unstated('# Rückerstattung\n\nJahresabos werden einundzwanzig Tage lang erstattet.', [{'n': 1, 'text': 'Jahresabos werden 21 Tage erstattet.', 'quote': ''}], a)
 
 
 def test_topic_and_wiki_passages_are_cut_again_and_claims_keep_their_wiki_passage(client, world, tfake, monkeypatch):

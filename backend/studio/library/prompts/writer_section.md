@@ -50,6 +50,7 @@ Do not mention:
 - that this is a portion or part of a larger document
 
 Use neutral, factual, encyclopedic language.
+Write the page in the language of the source document, whatever the language of these instructions.
 
 The result should read like a human-written wiki section, not a summary of source structure.
 

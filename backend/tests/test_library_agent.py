@@ -46,7 +46,7 @@ def library(client, world, ai, embedded):
     with db.conn() as c:
         c.execute("INSERT INTO library.grant_ (collection_id, username, level) VALUES (%s,'ed','write') ON CONFLICT DO NOTHING", (b,))
     _as(client, 'ann'); _upload(client, a, 'a.md', DOC)
-    _as(client, 'ed'); _upload(client, b, 'b.md', DOC + b' internal')
+    _as(client, 'ed'); _upload(client, b, f'b-{MARK_B}.md', DOC + b' internal')            # the marker on its page has a document behind it (decision 16)
     # the internal collection is tagged internal
     _admin(client); client.post(f'/api/library/collections/{b}/self-grant', json={'level': 'manage'}); client.patch(f'/api/library/collections/{b}', json={'usage': 'internal'})
     _run()

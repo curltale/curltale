@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from .. import llm, settings
 from ..db import conn, J
-from . import chunking, retrieval, scope as S
+from . import chunking, numcheck, retrieval, scope as S
 
 PROMPTS = Path(__file__).parent / 'prompts'
 SMALL_SOURCE_TOKENS = 60000                    # source and page together this short go to the checker whole (when they fit the verifier's context)
@@ -206,6 +206,12 @@ def amend(tools, markdown, spans):
     return out
 
 
+def number_spans(markdown, text):
+    """The numbers, dates and codes of the page that the document does not contain, as verifier findings (record 0000, decision 16)."""
+    return [{'wiki_text': x, 'type': 'NUMBER', 'reason': f'"{x}" does not appear in the document: correct it from the document or remove it.', 'evidence_chunks': []}
+            for x in numcheck.unsupported(markdown, [text])]
+
+
 # ---------------------------------------------------------------- the loop
 def save_version(cid, sid, markdown, origin, user=None):
     """Store a version of the source wiki and index it (chunked, embedded, word-searchable) (every version)."""
@@ -237,6 +243,9 @@ def run(cid, sid, text, title, parts, ctx=None):
     for rnd in range(rounds + 1):
         step('checking the page against the document' if rnd == 0 else f'checking the page again (round {rnd})', 65 + int(25 * rnd / (rounds + 1)))
         verdict, spans, calls = check(tools, md, whole)
+        nums = number_spans(md, text)                                                   # decision 16: what the verifier says does not excuse a number the document lacks
+        if nums:
+            verdict, spans = 'FAIL', (spans if verdict == 'FAIL' else []) + nums
         save_check(cid, sid, ver, rnd, verdict, spans, calls)
         if verdict == 'PASS':
             return 'approved'

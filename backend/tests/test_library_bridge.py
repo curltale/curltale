@@ -217,7 +217,7 @@ def _topic(title, slug, link, **kw):
 
 def test_plan_query_brings_every_relevant_document_briefly_not_just_three(client, world, ai):
     a = world['a']['id']
-    ai(Linker([analysis(*[_topic(f'Rule number {i}', f'rule-{i}', 'customer') for i in range(6)], _topic('Unrelated canteen note', 'canteen', None))]))
+    ai(Linker([analysis(*[_topic(f'Rule {w}', f'rule-{i}', 'customer') for i, w in enumerate(('one', 'two', 'three', 'four', 'five', 'six'))], _topic('Unrelated canteen note', 'canteen', None))]))
     _as(client, 'ann'); _upload(client, a, 'a.md', DOC)
     _run()
     tok = auth.create_api_token('agent-plan', {'data': False})
