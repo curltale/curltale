@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [0.5.1] - 2026-12-10
+
+### Security
+- **filelock 4.4.2** (was 4.2.4, through huggingface-hub, which uses it when the image downloads its models): fixes its published vulnerabilities. No other change.
+
 ## [0.5.0] - 2026-12-10
 
 Answers from documents are found more reliably, say honestly when the documents do not cover a question, and pages no longer state numbers or out-of-date facts their documents do not support.
