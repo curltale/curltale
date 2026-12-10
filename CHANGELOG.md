@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [0.5.2] - 2026-12-10
+
+### Fixed
+- **The number check no longer reads source ids as numbers.** A source id in a citation (`5e6d312e-920c-…`) has digit groups that were read as numbers, so about one id in fourteen could make a page's invented figure (a *5*, a *40*) look supported by its documents. Ids are now left out before numbers and codes are read, so such a figure is caught: a topic version is written once more, and held as *States numbers its documents do not* if it still has it. Pages published before are not checked again.
+
 ## [0.5.1] - 2026-12-10
 
 ### Security
