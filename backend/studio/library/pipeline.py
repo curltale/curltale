@@ -37,7 +37,7 @@ def figure_options(src, use_ai):
 
 
 def _dated(col, sid):
-    """Read the date the document states for itself as soon as its page is approved (decision 15 of record 0000). Never stops the job."""
+    """Read the date the document states for itself as soon as its page is approved (the newer document's facts are the current ones). Never stops the job."""
     try:
         topics.read_document_date(col, sid)
     except Exception:

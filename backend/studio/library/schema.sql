@@ -392,7 +392,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- ============================================================ questions the documents did not cover (record 0000, decision 9)
+-- ============================================================ questions the documents did not cover (the miss log)
 -- kept LIBRARY_MISS_DAYS: a question may hold personal details typed by a user
 CREATE TABLE IF NOT EXISTS library.question_miss (
   id              bigserial PRIMARY KEY,
@@ -406,8 +406,8 @@ CREATE TABLE IF NOT EXISTS library.question_miss (
 );
 CREATE INDEX IF NOT EXISTS question_miss_collection ON library.question_miss (collection_id, created_at DESC);
 
--- a held change can be a version that no longer states verified facts (decision record 0000, build step 2b), or one that states numbers no
--- document contains (decision 16)
+-- a held change can be a version that no longer states verified facts (missing_facts), or one that states numbers no document contains
+-- (unsupported_numbers)
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='topic_conflict_kind_check' AND pg_get_constraintdef(oid) LIKE '%unsupported_numbers%') THEN
     ALTER TABLE library.topic_conflict DROP CONSTRAINT IF EXISTS topic_conflict_kind_check;
@@ -415,7 +415,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- word search (decision record 0000, decision 11): each collection's language, and BM25 statistics per collection and layer (library/words.py)
+-- word search: each collection's language, and BM25 statistics per collection and layer (library/words.py)
 ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS language text;              -- a text search configuration (english, italian, simple...); empty: the installation's default
 ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS indexed_language text;      -- the language its passages' word index is written in
 ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS chunked_as text;          -- the rule its passages were cut by (chunking.rule: size, overlap, version); NULL: before it was recorded
@@ -436,6 +436,6 @@ CREATE TABLE IF NOT EXISTS library.word_df (
   PRIMARY KEY (collection_id, layer, lexeme)
 );
 
--- record 0000, decision 15: a fact a newer document states differently points to the fact it replaces; a document's own date decides which is newer
+-- current knowledge: a fact a newer document states differently points to the fact it replaces; a document's own date decides which is newer
 ALTER TABLE library.claim ADD COLUMN IF NOT EXISTS replaces bigint REFERENCES library.claim (id) ON DELETE SET NULL;   -- the older fact this one states differently (superseded once this one is active)
 ALTER TABLE library.source ADD COLUMN IF NOT EXISTS doc_date date;                  -- the date the document states (effective, version, issue); NULL: none stated

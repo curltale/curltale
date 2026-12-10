@@ -1,4 +1,4 @@
-"""Planted errors in source pages (record 0000, decisions 5 and 16): does the number check catch them, and does the verifier?
+"""Planted errors in source pages: does the number check catch them, and does the verifier?
 
 Runs inside an app container, on a collection already ingested (its approved source pages and their documents):
 

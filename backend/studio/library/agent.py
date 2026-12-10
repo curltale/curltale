@@ -137,7 +137,7 @@ def _tokens(text):
 
 
 RERANK_PASSAGES = 10                                 # passages scored per question, each whole: every passage is cut by one rule (chunking.py, from EMBEDDING_MAX_TOKENS), so
-                                                     # the reranker reads exactly what was embedded (record 0000: a cut hid facts at the end of passages)
+                                                     # the reranker reads exactly what was embedded (a shorter cut once hid facts at the end of passages)
 
 
 def _passage(h):
@@ -284,7 +284,7 @@ def _graph(col, seeds, depth=1, max_topics=20, relations=None):
 
 
 # ---------------------------------------------------------------- tools
-# ---------------------------------------------------------------- history (record 0000, decision 15)
+# ---------------------------------------------------------------- history: facts that are no longer current, on request
 HISTORY = Annotated[bool, Field(description='Also return earlier facts: what the documents once stated and a newer document (or a new version of the same '
                                             'document) no longer states, each marked as no longer current. Only for questions about the past or about what changed')]
 HISTORY_PER_TOPIC = 20
@@ -491,7 +491,7 @@ CONFIDENT = 0.5                                       # a best relevance at or a
 
 
 def _log_miss(col, query, rel, absent, closest):
-    """A question the documents did not cover, or that names something they never mention (record 0000, decision 9). Kept LIBRARY_MISS_DAYS."""
+    """A question the documents did not cover, or that names something they never mention (the miss log, for administrators). Kept LIBRARY_MISS_DAYS."""
     try:
         sc, who = _principal()
         with conn() as c:

@@ -1,4 +1,4 @@
-"""Word search (decision record 0000, decision 11): BM25 in plain SQL, in each collection's language, with statistics per collection."""
+"""Word search: BM25 in plain SQL, in each collection's language, with statistics per collection."""
 import pytest
 from studio import db, embeddings
 from studio.library import index, words

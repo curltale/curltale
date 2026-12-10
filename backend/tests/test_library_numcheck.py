@@ -1,4 +1,4 @@
-"""The number check (record 0000, decision 16): what a page states as a number, date or code must be in the text it was written from."""
+"""The number check: what a page states as a number, date or code must be in the text it was written from."""
 from studio.library import numcheck
 
 

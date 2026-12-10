@@ -70,7 +70,7 @@ def unstated(page, claims, cid=None):
 
 def kept_claims(c, tid, sid=None):
     """The active claims of a topic that a new version must still state: those some other source supports (a source's own earlier claims may go
-    when it changes), unless a newer document's claim replaces them (decision 15)."""
+    when it changes), unless a newer document's claim replaces them."""
     return [dict(r) for r in c.execute(
         "SELECT cl.n, cl.text, string_agg(cs.quote, E'\n') AS quote FROM library.claim cl JOIN library.claim_source cs ON cs.claim_id=cl.id "
         "WHERE cl.topic_id=%s AND cl.status='active' AND EXISTS (SELECT 1 FROM library.claim_source o WHERE o.claim_id=cl.id AND o.source_id IS DISTINCT FROM %s) "
@@ -80,7 +80,7 @@ def kept_claims(c, tid, sid=None):
 
 def weigh_replacements(c, tid, sid, claims, doc_date):
     """The facts of a topic the analyzer says these claims state differently (`replaces`, a fact number), weighed by the documents' dates
-    (decision 15). A claim from a newer document replaces the fact (the claim gets `replaces_id`); a claim from an older one is outdated; the same
+    A claim from a newer document replaces the fact (the claim gets `replaces_id`); a claim from an older one is outdated; the same
     date is unsettled. A fact only this source supported is left to the source's own new version. -> (replaced facts, [(outdated claim, the
     fact)], unsettled facts)."""
     replaced, outdated, unsettled = [], [], []
@@ -209,7 +209,7 @@ class TopicTools:
 
 
 def added_dates(cid, ids):
-    """{source id: its date} for the given ids (those that exist): the date the document states for itself (decision 15), else the day its current
+    """{source id: its date} for the given ids (those that exist): the date the document states for itself, else the day its current
     version was added: a document replaced with a new version, or a web page whose content changed at a refresh, is dated by that version, so the
     writers count what it says now as the newest evidence."""
     ids = sorted({str(i) for i in ids if i})
@@ -402,7 +402,7 @@ DATE_PAGE_CHARS = 6000                                  # a document states its 
 
 
 def read_document_date(cid, sid, force=False):
-    """The date the document states for itself (decision 15 of record 0000), read once per approved source page version, as soon as the page is
+    """The date the document states for itself (it decides which document is newer), read once per approved source page version, as soon as the page is
     approved: every document then has its date before any topic work uses it, whatever order the documents are processed in. Stored in
     library.source.doc_date (NULL: it states none). -> the date or None."""
     ver, md = index.approved_wiki(cid, sid)
@@ -454,7 +454,7 @@ _UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 
 def unsupported_numbers(cid, sid, markdown, source_markdown, existing_markdown='', evidence=()):
-    """The numbers, dates and codes a topic page states that none of its evidence contains (record 0000, decision 16). The evidence: this source's
+    """The numbers, dates and codes a topic page states that none of its evidence contains. The evidence: this source's
     page, the page as it was, the approved pages of the sources it cites, their names and dates, and the pages of the topics it links to."""
     ids = sorted({str(sid)} | set(_UUID.findall(markdown or '')) - {'None'})
     texts = [source_markdown or '', existing_markdown or '', *evidence]
@@ -497,8 +497,8 @@ def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='',
     source wikis of the collection. Output that is not a Markdown page falls back to a plain page built from the candidate. Disagreements the writer
     reports with flag_conflict are appended to `flags` (a list) when one is given. `suspect`: statements of the existing page the new evidence states
     differently with the same date (the writer decides). `must_state`: verified facts a first attempt left out. `replaced`: facts of the existing
-    page this newer source replaces; `outdated`: statements of this source a newer document already replaced (decision 15); `unsupported`: numbers,
-    dates or codes a first attempt stated that no evidence contains (decision 16)."""
+    page this newer source replaces; `outdated`: statements of this source a newer document already replaced; `unsupported`: numbers, dates or codes
+    a first attempt stated that no evidence contains."""
     parts = []
     if existing_markdown:
         parts.append(f'Existing topic page (enrich and amend this — do not drop cited facts unless the new evidence supersedes them):\n\n{existing_markdown}\n\n---')
@@ -693,7 +693,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
                               (sid, cid)).fetchall()
         prev_topics = {str(r['topic_id']) for r in c.execute('SELECT topic_id FROM library.topic_source WHERE source_id=%s AND collection_id=%s', (sid, cid)).fetchall()}
     analysis = normalize(analyze(cid, markdown, title, previous=[dict(r) for r in prev_rows]), markdown, title or 'Knowledge Topic')
-    read_document_date(cid, sid)                                                      # read when the page was approved; read now if it was not (decision 15)
+    read_document_date(cid, sid)                                                      # read when the page was approved; read now if it was not
     with conn() as c:
         doc_date = c.execute('SELECT coalesce(doc_date, version_at::date, created_at::date) AS at FROM library.source WHERE id=%s', (sid,)).fetchone()['at']
     created, updated, held_list, by_title, touched, held_titles, new_topics = [], [], [], {}, [], set(), set()
@@ -719,7 +719,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
         target = find(cid, t['existing_slug'], drafts=True) if t['existing_slug'] else None
         target = target or find(cid, t['slug'], drafts=True) or find(cid, t['title'], drafts=True)
         # --- the review gate: a contradiction of the existing page, or a new topic that is probably an existing one
-        # The facts the analyzer says this source states differently are weighed by the documents' dates (decision 15): the newer document's fact is
+        # The facts the analyzer says this source states differently are weighed by the documents' dates: the newer document's fact is
         # current and the older one is superseded; the same date goes to the writer, which holds the page (flag_conflict) when it cannot settle it.
         conflict, suspect, suspect_n, replaced, outdated = None, None, None, [], []
         if target:

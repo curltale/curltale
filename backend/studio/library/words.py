@@ -1,4 +1,4 @@
-"""Word search of the Library (decision record 0000, decision 11): BM25 computed in plain SQL, with no extension.
+"""Word search of the Library: BM25 computed in plain SQL, with no extension.
 
 Each collection has a language (a PostgreSQL text search configuration: english, italian... or simple for several languages): its passages'
 word index (`tsv`) and the question use it, so stopwords are dropped and words are stemmed (refunds ~ refund). PostgreSQL's parser splits codes

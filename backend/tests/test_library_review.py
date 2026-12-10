@@ -282,7 +282,7 @@ def test_an_approval_lands_on_top_of_a_page_published_after_the_change_was_held(
 
 
 def test_an_approval_that_would_lose_a_verified_fact_publishes_nothing(client, world, gate, monkeypatch):
-    """Step 2b of record 0000: an approved change was written again without a rule another source still states, and the rule was gone for readers."""
+    """A bug found by the evaluation: an approved change was written again without a rule another source still states, and the rule was gone for readers."""
     a = world['a']['id']
     gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])
     _two_sources(client, a, None)
@@ -438,7 +438,7 @@ def test_the_health_check_names_a_verified_fact_its_page_does_not_state(client, 
 
 
 def test_a_newer_document_replaces_a_fact_without_holding_the_page(client, world, gate):
-    """Record 0000, decision 15: the analyzer names the fact a claim states differently; the documents' own dates decide. The newer one's fact is
+    """Current knowledge: the analyzer names the fact a claim states differently; the documents' own dates decide. The newer one's fact is
     current, the older one is superseded and points to it, and the page need not keep it (no missing-facts hold)."""
     a = world['a']['id']
     f = gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])

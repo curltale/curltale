@@ -197,7 +197,7 @@ def test_topics_never_cross_collections(client, world, tfake):
     f = tfake([analysis(secret), analysis(REFUNDS)])
     with db.conn() as c:
         c.execute("INSERT INTO library.grant_ (collection_id, username, level) VALUES (%s,'ed','write') ON CONFLICT DO NOTHING", (b,))
-    _as(client, 'ed'); _upload(client, b, f'b-{MARK_B}.md', DOC + MARK_B.encode())        # the marker on its page has a document behind it (decision 16)
+    _as(client, 'ed'); _upload(client, b, f'b-{MARK_B}.md', DOC + MARK_B.encode())        # the marker on its page has a document behind it (the number check)
     _run()
     assert 'secret-b' in _topics(client, b)
     _as(client, 'ann'); _upload(client, a, 'a.md', DOC)

@@ -1,4 +1,4 @@
-"""Reranking of Library search candidates (decision record 0000, decisions 7 and 10).
+"""Reranking of Library search candidates: the order of the results, and whether the documents cover the question at all (answerable).
 
 Built in and on by default: a small cross-encoder that runs in the app (RERANK_LOCAL_MODEL, baked into the image like the embedding model).
 A Cohere-style /rerank endpoint (RERANK_URL) replaces it when set. Scores are kept, on a 0-1 scale (the built-in model's logit through a sigmoid;
@@ -11,7 +11,7 @@ from .. import config, settings
 _local = {}
 _lock = threading.Lock()
 
-# the built-in model runs from its int8 file, in the same repository (record 0000: the same ranking as fp32 in about half the time).
+# the built-in model runs from its int8 file, in the same repository (measured: the same ranking as fp32 in about half the time).
 # The Dockerfile bakes it under the same name.
 INT8 = {'jinaai/jina-reranker-v1-turbo-en': 'onnx/model_int8.onnx'}
 

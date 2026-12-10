@@ -69,7 +69,7 @@ in an S3 bucket. Other state lives inside one process and does not:
    Compose file, which OpenShift's default security policy does not allow. The chart ships a dedicated security context constraint that an
    administrator grants to that deployment only; without it, the browser service is not deployed (web pages are then fetched without JavaScript,
    as when the service is off). Running Chromium without its sandbox is not offered by default.
-18. **A returned job resumes by stage** (moved from [0000](0000-retrieval-quality.md), decision 18). Ingesting a document runs extraction, wiki
+18. **A returned job resumes by stage.** Ingesting a document runs extraction, wiki
    writing, verification, analysis and topic writing; each stage records its result, and a job that returns to the queue (a worker killed in a
    rolling upgrade or scaled down) continues from the last finished stage instead of starting over and paying for the model calls again. With one
    process it matters only after a crash; with several workers it happens at every upgrade.

@@ -163,7 +163,7 @@
 - {q: "What is the API rate limit on Essentials?", kind: none, tags: [near]}
 
 # --- verbose questions (much context, many words the documents do not use) and two-part questions where only one part is answered: the word
-#     check of record 0000 must not refuse them. The answered part's phrase is expected.
+#     check (LIBRARY_MIN_WORDS) must not refuse them. The answered part's phrase is expected.
 - {q: "Hi, my company signed up for your yearly plan about seven months ago after a long evaluation, our CFO now wants to stop the contract because of budget cuts in our department, how much of the money would we get back?", kind: answer, expect: ["pro rata", "10 percent"], tags: [verbose]}
 - {q: "We are a small accounting firm with three laptops and one file server, and I was wondering, before I talk to my partners about it, how much storage the cheapest plan actually gives us", kind: answer, expect: ["500 GB"], tags: [verbose]}
 - {q: "Our finance colleague was on holiday and I think the last invoice slipped through, I just received a second email reminder today, what happens next and when would you actually cut us off?", kind: answer, expect: ["Day 45", "suspended"], tags: [verbose]}
@@ -181,7 +181,7 @@
 - {q: "How much does storage overage cost per GB, and what is your carbon footprint?", kind: answer, expect: ["0.04 EUR"], tags: [two_part]}
 - {q: "Who approves an expense claim above 1,000 EUR, and is there a company gym?", kind: answer, expect: ["approval from Finance", "approved by Finance"], tags: [two_part, internal]}
 
-# --- in the asker's own words (written from the documents by a model that did not see the ontology: record 0000, step 4)
+# --- in the asker's own words (written from the documents by a model that did not see the ontology)
 - {q: "How long do we get to pay an invoice before it's overdue?", kind: answer, expect: ["30 days net"], tags: [own_words]}
 - {q: "What do you charge us on top if we pay our bill late?", kind: answer, expect: ["1.5 percent per month"], tags: [own_words]}
 - {q: "There's a mistake on our bill. Can someone just edit it?", kind: answer, expect: ["is never edited", "never edited"], tags: [own_words]}
@@ -223,7 +223,7 @@
 - {q: "How fast do you first respond when backups fail across our whole account?", kind: answer, expect: ["30 minutes"], tags: [own_words]}
 - {q: "What are your normal hours for phone and chat help?", kind: answer, expect: ["08:00 to 18:00"], tags: [own_words]}
 
-# --- current and earlier values (record 0000, decision 15): the 2026 price list replaced the 2025 one
+# --- current and earlier values: the 2026 price list replaced the 2025 one
 - {q: "What did the Business plan cost before the March 2026 price change?", kind: answer, expect: ["79 EUR", "EUR 79", "€79"], tags: [history, number]}
 - {q: "How much storage did Essentials include in 2025?", kind: answer, expect: ["250 GB"], tags: [history, number]}
 - {q: "What was the overage rate before March 2026?", kind: answer, expect: ["0.05 EUR", "EUR 0.05", "€0.05"], tags: [history, number]}

@@ -1,4 +1,4 @@
-"""Every number, amount, percentage, date and code a page states must appear in the text it was written from (record 0000, decision 16).
+"""Every number, amount, percentage, date and code a page states must appear in the text it was written from.
 
 Deterministic, no model, the same for every language. A page's numbers are compared as values, not as strings:
   - 1,000 and 1000 and 1.000,00 and 1 000 and 1'000 are one number; 29.00 is 29; 03 is 3; digits of other scripts (٣, ३) are their value;

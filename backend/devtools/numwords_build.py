@@ -57,7 +57,7 @@ def main():
                 add(numbers, num2words(n, lang=lang, to='ordinal'), n)
             except Exception:
                 pass
-    out = {'_about': 'Month names and number words of many languages, for the number check (record 0000, decision 16). Built by devtools/numwords_build.py; '
+    out = {'_about': 'Month names and number words of many languages, for the number check (library/numcheck.py). Built by devtools/numwords_build.py; '
                      'do not edit by hand.',
            '_notice': 'Month names: Unicode CLDR data, Copyright (c) 1991-2025 Unicode, Inc., under the Unicode License v3 (https://www.unicode.org/license.txt), '
                       'read through Babel (BSD-3-Clause). Number words: generated with num2words.',

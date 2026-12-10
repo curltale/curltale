@@ -78,7 +78,7 @@ def ensure_library_chunks(c, dim=None):
 def _word_columns(c, table):
     """A passage's words are written in its collection's language (library/words.py): the word index is a plain column (it was computed in 'simple'
     by the database before), with the language it was written in and the passage's length; `embedded_as` says how its vector was made (2: with
-    its title and section in front, decision record 0000). Existing rows are rewritten in the background."""
+    its title and section in front). Existing rows are rewritten in the background."""
     gen = c.execute("SELECT attgenerated FROM pg_attribute WHERE attrelid=%s::regclass AND attname='tsv'", (table,)).fetchone()
     if gen and gen['attgenerated'] == 's':
         c.execute(f'ALTER TABLE {table} ALTER COLUMN tsv DROP EXPRESSION')

@@ -46,7 +46,7 @@ def library(client, world, ai, embedded):
     with db.conn() as c:
         c.execute("INSERT INTO library.grant_ (collection_id, username, level) VALUES (%s,'ed','write') ON CONFLICT DO NOTHING", (b,))
     _as(client, 'ann'); _upload(client, a, 'a.md', DOC)
-    _as(client, 'ed'); _upload(client, b, f'b-{MARK_B}.md', DOC + b' internal')            # the marker on its page has a document behind it (decision 16)
+    _as(client, 'ed'); _upload(client, b, f'b-{MARK_B}.md', DOC + b' internal')            # the marker on its page has a document behind it (the number check)
     # the internal collection is tagged internal
     _admin(client); client.post(f'/api/library/collections/{b}/self-grant', json={'level': 'manage'}); client.patch(f'/api/library/collections/{b}', json={'usage': 'internal'})
     _run()
@@ -456,7 +456,7 @@ def test_the_evidence_is_the_matched_passage_with_its_neighbours_cut_from_the_pa
 
 
 def test_pages_give_what_is_current_and_earlier_facts_come_only_with_include_history(client, library, monkeypatch):
-    """Record 0000, decision 15: a fact a newer document replaced is history, counted on its topic and returned only with the flag; a fact of a
+    """Current knowledge: a fact a newer document replaced is history, counted on its topic and returned only with the flag; a fact of a
     deleted document is never shown again; when only earlier facts match a question, it is not answerable and the response says so."""
     tok, col = library['toks']['a'], f'Alpha {MARK_A}'
     with db.conn() as c:

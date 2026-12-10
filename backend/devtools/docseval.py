@@ -1,4 +1,4 @@
-"""Document retrieval evaluation (decision record 0000): does library_context find the page that answers a question, and does it say so
+"""Document retrieval evaluation: does library_context find the page that answers a question, and does it say so
 honestly when no page does? Runs from any machine against a running instance, through MCP, as an agent would. Needs Python 3 and PyYAML only.
 
   build   load a corpus into its own collection and make a read-only token for it (an administrator; the instance needs its AI model):
@@ -12,7 +12,7 @@ honestly when no page does? Runs from any machine against a running instance, th
 
 evals/quillmont is the corpus anyone can rebuild. A case file for your own collection can live anywhere (run --cases /path/to/it.yaml).
 Every run also asks the shared unrelated questions (evals/unrelated.yaml: no collection answers them). Each run is saved in evals/runs/
-and compared with the previous run of the same case file. The numbers that decide (decision 4 of 0000):
+and compared with the previous run of the same case file. The numbers that decide:
 recall@5 of answerable questions, false answerable (a question the documents do not answer, marked answerable), wrongly unanswerable,
 tokens returned and time per question. A case is found at rank r when the r-th topic returned contains one of its phrases; the phrases are
 matched against the full published page (library_topic), so the shape of library_context's output does not change the result."""
@@ -219,7 +219,7 @@ def run(a):
     for i, c in enumerate(cases, 1):
         q = c['q']
         t0 = time.perf_counter()
-        hist = {'include_history': True} if 'history' in (c.get('tags') or []) else {}             # a question about the past: asked with the flag (decision 15)
+        hist = {'include_history': True} if 'history' in (c.get('tags') or []) else {}             # a question about the past: asked with the flag
         default = mcp.tool('library_context', {'query': q, 'collection': a.collection, **hist})  # what an agent gets by default
         ms = (time.perf_counter() - t0) * 1000
         if 'error' in default:
@@ -300,7 +300,7 @@ def metrics(out):
     return m
 
 
-# decision 4 of record 0000. A target counts as met only when the whole 95% range is on the right side of it: with few questions a rate of
+# the targets. A target counts as met only when the whole 95% range is on the right side of it: with few questions a rate of
 # 0% can still mean 3% in truth (about 150 questions with no miss are needed before "<= 2%" can be claimed). Close questions: reported, no target.
 TARGETS = {'recall@5': ('>=', 95.0), 'false_answerable_far': ('<=', 2.0), 'wrongly_unanswerable': ('<=', 5.0)}
 
