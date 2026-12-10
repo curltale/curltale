@@ -520,7 +520,7 @@ def _filter_matches(sql):
 
 
 def get_access() -> dict:
-    """Call this ONCE, first. Who you are to this server and what you may see: which classes of information your credential is entitled to
+    """Your access is stated in the server instructions; call this for the detail, or once first if your instructions do not state it. Who you are to this server and what you may see: which classes of information your credential is entitled to
     (confidential, personal, restricted), whether you may query data, and the SQL dialect. Whatever is not granted is absent from every answer: say it
     is withheld, never treat it as empty or zero. The server holds two things: the ontology (what the organisation's data and words mean, and the data
     tools) and, if you hold collections, the company documents (start those with library_context)."""

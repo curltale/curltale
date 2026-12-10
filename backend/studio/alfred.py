@@ -45,7 +45,7 @@ EXTRAS = """
 def system_prompt(page, ent=None):
     onto = tools._onto(tools._vid())
     guide_body = GUIDE.split('\n', 1)[1].replace('@NAME@', '')                    # the same guide external agents get, without its title
-    guide_body = guide_body.replace('Call `get_access` once. ', 'Your entitlements are stated below, so do not call `get_access`. ')   # saves a model round trip
+    guide_body = guide_body.replace('@ACCESS@', 'Your entitlements are stated below, so do not call `get_access`. ')   # saves a model round trip
     ctx = ''
     if page:
         ctx = f"\nThe user is currently looking at: {json.dumps(page)}. Questions like 'this entity' or 'it' refer to that.\n"

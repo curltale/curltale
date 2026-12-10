@@ -174,9 +174,10 @@ def skeleton(ents, grain, links, ent, filters=None):
             nc = _name_col(te, ent)
             extra.append(f'{al}.{nc or ddl.pk_col(te)} AS {al}_{nc or "id"}')
     sel = ',\n       '.join(cols + extra)
-    return (f"SELECT {sel}\nFROM {_table(ge)} AS {galias}\n" + '\n'.join(joins) +
-            f"\n-- WHERE {galias}.{gpk} = '<id>'" + (f"   -- or by name: {galias}.{_name_col(ge, ent)} ILIKE '%<text>%'" if _name_col(ge, ent) else '   -- or any filter on the grain columns') + "\n"
-            f"ORDER BY 1\nLIMIT 50")
+    own = (filters or {}).get(_table(ge))                         # a definition of the grain itself ('open P1 ticket' when counting tickets)
+    where = (f"\nWHERE {own[0]}   -- {own[1][:100]}" if own else
+             f"\n-- WHERE {galias}.{gpk} = '<id>'" + (f"   -- or by name: {galias}.{_name_col(ge, ent)} ILIKE '%<text>%'" if _name_col(ge, ent) else '   -- or any filter on the grain columns'))
+    return f"SELECT {sel}\nFROM {_table(ge)} AS {galias}\n" + '\n'.join(joins) + where + "\nORDER BY 1\nLIMIT 50"
 
 
 # Heuristic, not model knowledge: entity names that are also ordinary words in a question. A mention of these never adds an entity to the plan
@@ -324,7 +325,9 @@ def plan(onto, vid, resolve, entities, grain, question, ent):
     return {
         'grain': {'entity': g, 'table': _table(ge), 'meaning': f"one result row per {ge['name'].split(' (')[0]}"},
         'sql_skeleton': skeleton(ents, g, links, ent, filters),
+        **({'definitions_applied': [{'table': t, 'condition': f[0], 'definition': f[1]} for t, f in filters.items()]} if filters else {}),
         'how_to_use_it': [
+            *(['definitions_applied are the company\'s own meaning of words in the question: keep each condition in the query (on the table it names), unless the question explicitly asks for something else.'] if filters else []),
             'Write ONE SQL statement from this skeleton and run it with query_data: the database joins, filters, aggregates and ranks; do not fetch rows and combine them yourself.',
             'Each one-to-many branch is aggregated in its own subquery keyed by root_id and LEFT JOINed to the grain (as in the skeleton): never join several one-to-many tables flat, sums and counts would multiply.',
             "Put the filters and aggregates the question needs inside each branch. 'values' in the column lists are the exact spellings.",

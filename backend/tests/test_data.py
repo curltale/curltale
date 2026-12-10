@@ -300,6 +300,16 @@ def test_plan_catches_a_wrong_entity_choice(caller):
     assert [e['entity'] for e in r['entities']] == ['customer', 'invoice']
 
 
+def test_plan_applies_a_definition_of_the_grain_itself(caller):
+    """'How many open complaints?' counts complaints: the definition of an open complaint belongs in the main query, not only in sub-queries,
+    and is listed so the agent keeps it."""
+    caller(BASIC)
+    p = tools.plan_query(question='How many open complaints are there?', entities=['complaint'])
+    assert '\nWHERE closed_at IS NULL AND resolved_at IS NULL' in p['sql_skeleton']
+    assert [d['condition'] for d in p['definitions_applied']] == ['closed_at IS NULL AND resolved_at IS NULL']
+    assert 'error' not in tools.query_data(p['sql_skeleton'])
+
+
 def test_plan_prefills_the_models_own_definitions(caller):
     """'open', 'active', 'unpaid' arrive as filters in the skeleton, taken from the entities' filters, so they cannot be guessed wrong."""
     caller(BASIC)

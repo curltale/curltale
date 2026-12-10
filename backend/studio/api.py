@@ -69,7 +69,7 @@ async def lifespan(app):
 app = FastAPI(title='Curltale AI', lifespan=lifespan)
 from .library.api import router as library_router
 app.include_router(library_router)
-app.router.routes.extend(r for r in mcp.streamable_http_app().routes if getattr(r, 'path', '') == '/mcp')
+app.router.routes.extend(mcp_server.http_routes())             # the /mcp route; each request carries its caller's instructions
 
 
 @app.middleware('http')

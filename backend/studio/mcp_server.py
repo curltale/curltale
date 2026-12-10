@@ -30,7 +30,7 @@ exist) - `library_topic` (one page, or one section of it) - `library_topic_claim
 gets pages with no citation markers or links, and no `library_topic_sources` or `library_figure`: do not ask for them.
 
 ## Start
-Call `get_access` once. Whatever it does not grant is absent from every answer: say it is withheld, never treat it as empty or zero.
+@ACCESS@Whatever it does not grant is absent from every answer: say it is withheld, never treat it as empty or zero.
 
 ## Read every question in three steps
 1. **Understand the words.** People use their own words; the ontology says what they mean here. When a question turns on a business word
@@ -85,14 +85,70 @@ that tag is on every result, obey it.
 """
 
 
-def build_instructions(onto=None):
-    """The instructions an agent receives when it connects: the guide, with the model's name."""
+ASK_ACCESS = 'Call `get_access` once. '
+
+
+def build_instructions(onto=None, view=None):
+    """The instructions an agent receives when it connects: the guide, with the model's name. With `view` (the caller's access, from caller_view)
+    they state that access, so the agent needs no get_access round, and leave out the part of the guide the caller cannot use."""
     try:
         onto = onto or tools._onto(tools._vid())
     except Exception:
         pass                                                      # no published version yet: the guide alone still works
     name = ((onto or {}).get('ontology') or {}).get('name') or 'Curltale AI'
-    return GUIDE.replace('@NAME@', name)
+    text = GUIDE.replace('@NAME@', name)
+    if not view:
+        return text.replace('@ACCESS@', ASK_ACCESS)
+    text = text.replace('@ACCESS@', access_statement(view) + ' ')
+    if not view['data']:
+        text = _drop_section(text, '## Data questions', 'Data questions: this credential cannot query data. Say that data access is not granted; '
+                                                       'the ontology tools still tell what the words mean and where things live.\n')
+        text = text.replace('Only if `get_access` says data is allowed. ', '')
+    else:
+        text = text.replace('Only if `get_access` says data is allowed. ', '')
+    if not view['collections']:
+        text = _drop_section(text, '## Document questions', '')
+        text = text.replace(DOC_TOOLS_LINE, '')
+    return text
+
+
+DOC_TOOLS_LINE = GUIDE[GUIDE.index('Documents (only if your credential has collections)'):GUIDE.index('## Start')]
+
+
+def _drop_section(text, head, replacement):
+    """The guide without one `## ` section (up to the next one), or with a short replacement for it."""
+    i = text.find(head)
+    if i < 0:
+        return text
+    j = text.find('\n## ', i + len(head))
+    return text[:i] + replacement + ('\n' + text[j + 1:] if j >= 0 else '')
+
+
+def access_statement(view):
+    """One paragraph: what this credential may see, as get_access would say it."""
+    ent = view['ent']
+    classes = ', '.join(['internal'] + [k for k in access.LEVELS if ent[k]])
+    withheld = [k for k in access.LEVELS if not ent[k]]
+    cols = '; '.join(f"{c['name']} ({c['usage']})" for c in view['collections'])
+    return (f"Your access (this credential, so you need not call `get_access`): information classes {classes}"
+            + (f"; withheld: {', '.join(withheld)}" if withheld else '')
+            + ('. Data: you may query it with plan_query and query_data' if ent['data'] else '. Data: not granted (structure only, no queries)')
+            + (f'. Documents: {cols}' if cols else '. Documents: none')
+            + ('' if ent['sources'] or not cols else '. Sources are not shown: pages come without citation markers or links, and you need not cite them')
+            + '. `get_access` gives the detail (what each class means here, the SQL dialect) if you need it.')
+
+
+def caller_view(tok):
+    """What a bearer token may use, for its instructions and its tool list: {ent, data, collections: [{name, usage}]}, or None (unknown token)."""
+    info = auth.api_token(tok, touch=False)
+    if not info:
+        return None
+    ent = access.normalize(info['entitlements'])
+    try:
+        cols = [{'name': c.name, 'usage': c.usage} for c in library_agent.readable((library_scope.for_token(info['id'], info['name']), 'agent'))]
+    except Exception:
+        cols = []
+    return {'ent': ent, 'data': ent['data'], 'sources': ent['sources'], 'collections': cols}
 
 
 mcp = FastMCP('curltale', instructions=GUIDE, streamable_http_path='/mcp', stateless_http=True, json_response=True,
@@ -102,6 +158,62 @@ mcp = FastMCP('curltale', instructions=GUIDE, streamable_http_path='/mcp', state
 def refresh_instructions():
     """Re-read the published rules into the instructions (called at startup and after every publish)."""
     mcp._mcp_server.instructions = build_instructions()
+    _views.clear()
+
+
+# Instructions per caller. The handshake (initialize) is answered with the session's initialization options, which the stateless transport builds
+# for every request: the /mcp handler puts the caller's instructions in a context variable first, and the options read it. A view is cached briefly
+# per token (every request, tool calls included, passes here); enforcement never depends on it: every tool checks the caller again.
+from contextvars import ContextVar
+_caller_instructions = ContextVar('mcp_caller_instructions', default=None)
+_views = {}
+VIEW_SECONDS = 30
+_create_init_options = mcp._mcp_server.create_initialization_options
+
+
+def _instructions_for(tok):
+    hit = _views.get(tok)
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    view = caller_view(tok)
+    text = build_instructions(view=view) if view else None
+    if len(_views) > 1000:
+        _views.clear()
+    _views[tok] = (time.monotonic() + VIEW_SECONDS, text, view)
+    return text
+
+
+def _view_for(tok):
+    _instructions_for(tok)
+    return _views[tok][2]
+
+
+def _init_options(*args, **kwargs):
+    opts = _create_init_options(*args, **kwargs)
+    text = _caller_instructions.get()
+    if text:
+        opts.instructions = text
+    return opts
+
+
+mcp._mcp_server.create_initialization_options = _init_options
+
+
+def http_routes():
+    """The /mcp route, its handler wrapped so each request carries its caller's instructions."""
+    routes = [r for r in mcp.streamable_http_app().routes if getattr(r, 'path', '') == '/mcp']
+    sm = mcp.session_manager
+    handle = sm.handle_request
+
+    async def with_caller(scope, receive, send):
+        tok = dict(scope.get('headers') or []).get(b'authorization', b'').decode('latin-1')[7:]
+        try:
+            _caller_instructions.set(await run_in_threadpool(_instructions_for, tok) if tok else None)
+        except Exception:
+            _caller_instructions.set(None)                        # the general guide, which asks for get_access
+        await handle(scope, receive, send)
+    sm.handle_request = with_caller
+    return routes
 
 
 TITLES = {'get_access': 'What may I see?', 'search': 'Search the model', 'describe': 'Look something up', 'join_path': 'How entities join',
@@ -168,12 +280,15 @@ from starlette.concurrency import run_in_threadpool
 _list_tools = mcp._mcp_server.request_handlers[mcp_types.ListToolsRequest]
 
 
+DATA_ONLY = ('plan_query', 'query_data')                           # useless without the data entitlement (they would only be refused)
+
+
 def _library_view(tok):
-    """(may this token use the document tools, may it see sources) for tools/list."""
-    info = auth.api_token(tok, touch=False)
-    if not info:
-        return False, False
-    return library_agent.available((library_scope.for_token(info['id'], info['name']), 'agent')), access.normalize(info['entitlements'])['sources']
+    """(may this token use the document tools, may it see sources, may it query data) for tools/list."""
+    view = _view_for(tok)
+    if not view:
+        return False, False, False
+    return bool(view['collections']), view['sources'], view['data']
 
 
 # What the document tools say about sources, for a credential that does not show them: the same descriptions without the parts that would only confuse.
@@ -215,9 +330,11 @@ async def _filtered_list_tools(req):
     res = await _list_tools(req)
     try:
         r = request_ctx.get().request
-        ok, sources = await run_in_threadpool(_library_view, r.headers.get('authorization', '')[7:] if r is not None else '')
+        ok, sources, data = await run_in_threadpool(_library_view, r.headers.get('authorization', '')[7:] if r is not None else '')
     except Exception:
-        ok, sources = False, False
+        ok, sources, data = False, False, False
+    if not data:
+        res.root.tools = [t for t in res.root.tools if t.name not in DATA_ONLY]
     if not ok:
         res.root.tools = [t for t in res.root.tools if not t.name.startswith('library_')]
     elif not sources:
@@ -250,7 +367,7 @@ def guide() -> str:
 @mcp.prompt(title='Explore a topic of the model')
 def explore_model(topic: str) -> str:
     """Explain what the model says about a topic."""
-    return (f"Using the Curltale tools, explain what the model says about: {topic}. Start with get_access, then describe / search, "
+    return (f"Using the Curltale tools, explain what the model says about: {topic}. Check your access (stated in the server instructions, or get_access), then describe / search, "
             f"then join_path where useful. Cite entity and column names, and flag anything pending confirmation.")
 
 
@@ -270,7 +387,7 @@ def documents_question(question: str) -> str:
 def mixed_question(question: str) -> str:
     """Apply a rule from the documents to the data (eligibility, policies, offers applied to records)."""
     return (f"Answer this question, which needs both a company rule and the data, using the Curltale tools: {question}\n\n"
-            "1. get_access. 2. library_context for the rule and its exact conditions (cite the topic). 3. Use the topic's `model` list for the entities "
+            "1. Check your access (in the server instructions, or get_access). 2. library_context for the rule and its exact conditions (cite the topic). 3. Use the topic's `model` list for the entities "
             "involved, and describe any condition word whose data meaning is unclear. 4. plan_query ONCE with the question restated with the rule's "
             "conditions and all the entities. 5. ONE SQL statement with query_data. Answer with the rule and its source, the figure and the definitions "
             "used, and say if the data is synthetic.")
@@ -280,6 +397,6 @@ def mixed_question(question: str) -> str:
 def data_question(question: str) -> str:
     """Answer a question about the data with a single SQL statement."""
     return (f"Answer this data question using the Curltale tools: {question}\n\n"
-            "Call get_access, map each noun to the most specific entity, call plan_query once, write ONE SQL statement (one pre-aggregated subquery per "
+            "Check your access (in the server instructions, or get_access), map each noun to the most specific entity, call plan_query once, write ONE SQL statement (one pre-aggregated subquery per "
             "one-to-many branch), run it with query_data and answer from the result. Do not run several small queries and merge them yourself. "
             "State which definitions you used and that the data is synthetic.")

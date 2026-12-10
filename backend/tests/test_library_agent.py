@@ -62,8 +62,8 @@ def library(client, world, ai, embedded):
 
 def test_document_tools_are_listed_only_to_credentials_that_can_read_something(client, library):
     names = lambda tok: sorted(t['name'] for t in _rpc(client, tok, 'tools/list')['tools'])
-    assert names(library['toks']['none']) == ['describe', 'get_access', 'join_path', 'plan_query', 'query_data', 'search']
-    assert names(library['toks']['a']) == sorted(['describe', 'get_access', 'join_path', 'plan_query', 'query_data', 'search'] + list(agent.LIBRARY))
+    assert names(library['toks']['none']) == ['describe', 'get_access', 'join_path', 'search']                     # no data entitlement: no data tools either
+    assert names(library['toks']['a']) == sorted(['describe', 'get_access', 'join_path', 'search'] + list(agent.LIBRARY))
     for t in _rpc(client, library['toks']['a'], 'tools/list')['tools']:
         if t['name'].startswith('library_'):
             assert 'public' in t['description'] and 'internal' in t['description'] and 'do not quote' in t['description']           # the rule is in every tool's description
@@ -337,7 +337,7 @@ def test_an_external_agent_is_told_how_to_read_a_question_and_what_to_do_next(cl
     prompts = {p['name'] for p in _rpc(client, tok, 'prompts/list')['prompts']}
     assert prompts >= {'explore_model', 'data_question', 'documents_question', 'mixed_question'}
     descs = {t['name']: t['description'] for t in _rpc(client, tok, 'tools/list')['tools']}
-    assert 'ONCE, first' in descs['get_access'] and 'never assume' in descs['describe'] and 'library_context first' in descs['plan_query']
+    assert 'stated in the server instructions' in descs['get_access'] and 'never assume' in descs['describe'] and 'plan_query' not in descs     # a token without data
     assert 'START HERE' in descs['library_context'] and 'policy, procedure, product' in descs['library_context']
     ctx = mcp_call(client, tok, 'library_context', {'query': 'refund thirty days'})
     assert 'library_topic_claims' in ctx['next'] and 'plan_query' in ctx['next']

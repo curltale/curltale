@@ -127,6 +127,23 @@ def test_instructions_carry_the_workflow(client):
     assert len(ins) < 10000                                         # instructions are loaded into every session: keep them small
 
 
+def test_instructions_state_the_callers_access_so_no_get_access_round_is_needed(client):
+    init = {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}
+    data = auth.create_api_token('ins-data', {'data': True, 'personal': False})
+    plain = auth.create_api_token('ins-plain', {})
+    ins = _rpc(client, data, 'initialize', init)['instructions']
+    assert 'Your access (this credential' in ins and 'withheld: personal, restricted' in ins and 'you may query it' in ins and 'Documents: none' in ins
+    assert 'Call `get_access` once' not in ins and '## Data questions' in ins and '## Document questions' not in ins and 'library_context (PRIMARY' not in ins
+    ins2 = _rpc(client, plain, 'initialize', init)['instructions']
+    assert 'Data: not granted' in ins2 and '## Data questions' not in ins2 and 'data access is not granted' in ins2
+    assert len(ins2) < len(ins) and 'withheld: restricted' in ins2
+    # the two callers interleave: each handshake carries its own access
+    assert 'you may query it' in _rpc(client, data, 'initialize', init)['instructions']
+    names = lambda tok: sorted(t['name'] for t in _rpc(client, tok, 'tools/list')['tools'])
+    assert names(plain) == ['describe', 'get_access', 'join_path', 'search'] and 'plan_query' in names(data)
+    assert 'error' in mcp_call(client, plain, 'query_data', {'sql': 'SELECT 1'})            # hidden is not the protection: the tool still refuses
+
+
 def test_every_tool_is_documented_and_read_only(client):
     tok = auth.create_api_token('ctx-check2', {'data': True})
     tools_ = _rpc(client, tok, 'tools/list')['tools']
