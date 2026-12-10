@@ -136,8 +136,20 @@ def _tokens(text):
     return max(1, len(text or '') // 4)
 
 
-RERANK_PASSAGES = 10                                 # passages scored per question, each whole: every passage is cut by one rule (chunking.py, from EMBEDDING_MAX_TOKENS), so
-                                                     # the reranker reads exactly what was embedded (a shorter cut once hid facts at the end of passages)
+# The reranker reads each passage whole: every passage is cut by one rule (chunking.py, from EMBEDDING_MAX_TOKENS), so it reads exactly what was
+# embedded (a shorter cut once hid facts at the end of passages). How many it reads and how many of the best reach the agent are settings,
+# 0 meaning automatic: the built-in reranker is slower and less sure, an external one reads more for the same price.
+AUTO_POOL = {'local': 30, 'remote': 100}
+AUTO_TOP = {'local': 10, 'remote': 10}
+MATCH_SHARE = 0.25                                   # a passage scoring under this share of the best one is noise, not evidence
+
+
+def _pool():
+    return settings.get('LIBRARY_RERANK_POOL') or AUTO_POOL.get(rerank.mode(), 10)
+
+
+def _top():
+    return settings.get('LIBRARY_RERANK_TOP') or AUTO_TOP.get(rerank.mode(), 5)
 
 
 def _passage(h):
@@ -158,19 +170,11 @@ def _outline(md):
     return out
 
 
-def _evidence(md, h, span):
-    """The matched passage with its neighbours, as one stretch of the page (passages overlap, so neighbours are cut from the page by their recorded
-    place, not glued); the stored passage alone when no place is recorded. -> text, or '' when the topic matched by its title or summary only."""
-    if h.get('idx') is None or not h.get('text'):
-        return ''
-    return md[span[0]:span[1]].strip() if span else h['text']
-
-
 def _section(md, heading):
     """One section of a page (with its subsections) by its heading: exact, else the first heading that contains the words. -> (heading, text) or (None, None)."""
     lines = (md or '').split('\n')
     heads = [(n, len(m.group(1)), m.group(2)) for n, line in enumerate(lines) if (m := HEADING.match(line))]
-    want = ' '.join((heading or '').lower().split())
+    want = ' '.join((heading or '').split(' > ')[-1].lower().split())                   # a passage's section is a heading path: its last heading
     pick = next((h for h in heads if h[2].lower() == want), None) or next((h for h in heads if want and want in h[2].lower()), None)
     if not pick:
         return None, None
@@ -179,12 +183,14 @@ def _section(md, heading):
     return title, '\n'.join(lines[n:end]).strip()
 
 
-def _topic_hits(col, query, k):
+def _topic_hits(col, query, k, passages=None, limit=None):
     """The topics of a collection that answer a question, best first: the topic page chunks found by meaning and words (the matching unit), plus topics
     whose identity (title, aliases, summary, claims) matches. A reranker then scores the best passages (not one per topic: the passage that answers
     may not be a topic's first match) and each topic takes its best passage's score as `relevance` (0-1), which decides `answerable`.
-    -> [{topic_id, slug, title, topic_type, summary, score, idx, text, section, sim, relevance}]"""
-    chunks = index.search_topic_chunks(col.id, query, pool=max(k * 10, 50))
+    `passages`, when given, receives every passage the reranker scored with its score; without a reranker (or when it fails), the passages in
+    search order. -> [{topic_id, slug, title, topic_type, summary, score, idx, text, section, sim, relevance}]"""
+    pool = _pool()
+    chunks = index.search_topic_chunks(col.id, query, pool=max(k * 10, 50, pool))
     best = {}
     for h in chunks:
         b = best.get(h['topic_id'])
@@ -205,20 +211,60 @@ def _topic_hits(col, query, k):
             best[row['id']] = {'topic_id': row['id'], 'slug': row['slug'], 'title': row['title'], 'topic_type': row['topic_type'], 'summary': row['summary'], 'score': 1 / (60 + rank), 'idx': None,
                                'text': row['summary'], 'section': None, 'sim': t.get('similarity'), 'relevance': None}
     ranked = sorted(best.values(), key=lambda x: -x['score'])
+    scored = False
     if ranked and rerank.available():
-        cand = [{**h, 'title': h['title']} for h in chunks[:RERANK_PASSAGES]]
+        cand = [{**h, 'title': h['title']} for h in chunks[:pool]]
         seen = {h['topic_id'] for h in cand}
         cand += [{'topic_id': r['topic_id'], 'title': r['title'], 'text': r['summary'] or '', 'heading_path': [], 'idx': None} for r in ranked[:k] if r['topic_id'] not in seen]
         s = rerank.scores(query, [_passage(h) for h in cand])
         if s:
+            scored = True
             for h, score in zip(cand, s):
+                if h.get('idx') is not None and passages is not None:
+                    passages.append({'topic_id': h['topic_id'], 'idx': h['idx'], 'text': h['text'], 'section': ' > '.join(h.get('heading_path') or []) or None, 'relevance': score})
                 b = best[h['topic_id']]
                 if b['relevance'] is None or score > b['relevance']:
                     b['relevance'] = score
                     if h.get('idx') is not None:                                               # the passage that answers best is the matched section
                         b['idx'], b['text'], b['section'] = h['idx'], h['text'], ' > '.join(h.get('heading_path') or []) or None
             ranked = sorted(ranked, key=lambda x: (x['relevance'] is None, -(x['relevance'] or 0), -x['score']))
-    return ranked[:k]
+    if not scored and passages is not None:
+        passages.extend({'topic_id': h['topic_id'], 'idx': h['idx'], 'text': h['text'], 'section': ' > '.join(h.get('heading_path') or []) or None, 'relevance': None}
+                        for h in chunks[:pool])
+    return ranked[:limit or k]
+
+
+def _best_passages(scored, floor):
+    """The passages that best answer the question, from any topic, best first: at most LIBRARY_RERANK_TOP, each scoring at least MATCH_SHARE of the
+    best one and the floor. A passage next to one already taken adds nothing (each comes with its neighbours)."""
+    if any(p['relevance'] is not None for p in scored):
+        scored = sorted(scored, key=lambda p: -(p['relevance'] or 0))
+    out = []
+    for p in scored:
+        if len(out) >= _top():
+            break
+        if out and p['relevance'] is not None and p['relevance'] < max(floor or 0, out[0]['relevance'] * MATCH_SHARE):
+            break
+        if any(q['topic_id'] == p['topic_id'] and abs(q['idx'] - p['idx']) <= 1 for q in out):
+            continue
+        out.append(p)
+    return out
+
+
+def _evidence_of(md, ver, tid, ps):
+    """A topic's matched passages as stretches of its page, in page order: each passage with the text just before and after, cut from the page by
+    its recorded place; stretches that touch or overlap are joined, so nothing is repeated. -> [{section, text, relevance}]"""
+    spans = []
+    for p in sorted(ps, key=lambda p: p['idx']):
+        sp = index.passage_span(tid, ver, p['idx'])
+        if spans and sp and spans[-1]['span'] and sp[0] <= spans[-1]['span'][1]:
+            last = spans[-1]
+            last['span'] = (last['span'][0], max(last['span'][1], sp[1]))
+            last['relevance'] = max(last['relevance'] or 0, p['relevance'] or 0) if p['relevance'] is not None else last['relevance']
+            continue
+        spans.append({'span': sp, 'text': p['text'], 'section': p['section'], 'relevance': p['relevance']})
+    return [{**({'section': x['section']} if x['section'] else {}), 'text': (md[x['span'][0]:x['span'][1]].strip() if x['span'] else x['text']),
+             **({'relevance': round(x['relevance'], 3)} if x['relevance'] is not None else {})} for x in spans]
 
 
 SOURCE_REF = re.compile(r'`?\[source:\s*([0-9a-fA-F-]{36})\]`?')
@@ -383,11 +429,12 @@ def library_context(query: Annotated[str, Field(description="The user's question
                     include_history: HISTORY = False) -> dict:
     """START HERE for any question the company documents may answer: what the organisation says about a policy, procedure, product, plan, price,
     offer, eligibility rule or how-to. Pass the question as asked. Searches the topic pages by meaning and words, reranks, and returns for each collection
-    a map of what the documents know and the evidence for the question: `topics` (each matching topic page with its summary, its `outline` of headings,
-    `matched_section` and `passage`: the part of the page the question matched, with the text just before and after; pages cite sources as [s1],
-    [s2]..., listed once in `sources`), `related` (more topics linked to these, with the typed links and why they are linked), `relationships` (typed
-    links whose meaning matches the question), `answerable` and `confidence`. When the passage does not settle the question, read more of the page
-    with library_topic: one section by its heading from `outline` (section=...), or the whole page. If `answerable` is false, the knowledge base does not cover the question (only the `closest` topic titles come
+    a map of what the documents know and the evidence for the question: `topics` (the topic pages that hold the best passages for the question,
+    best first, each with its summary, its `outline` of headings and `passages`: every part of the page among the best matches, with the text just
+    before and after and its section; a topic named like the question may come with no passage; pages cite sources as [s1], [s2]..., listed once in
+    `sources`), `related` (more topics linked to these, with the typed links and why they are linked), `relationships` (typed links whose meaning
+    matches the question), `answerable` and `confidence`. A question in several parts may be answered in several passages: read them all. When
+    they do not settle the question, read more of a page with library_topic: one section by its heading from `outline` (section=...), or the whole page. If `answerable` is false, the knowledge base does not cover the question (only the `closest` topic titles come
     back): say so, do not answer from your own knowledge. `not_in_documents` lists names and codes of the question the documents never mention: say the
     documents do not mention them rather than assume an answer. `confidence` is high, low or none. `answerable` true is a hint, not a verdict: the pages
     are about the question, but may not state its answer (a list of supported systems is about "do you support X?" without naming X); check that a
@@ -405,7 +452,8 @@ def library_context(query: Annotated[str, Field(description="The user's question
     need = settings.get('LIBRARY_MIN_WORDS')
     blocks, total, best_overall, absent_everywhere, most_found = [], 0, None, None, None
     for col in cols:
-        hits = _topic_hits(col, query, k)
+        scored = []
+        hits = _topic_hits(col, query, k, scored, limit=100)
         if not hits:
             continue
         rel = max((h['relevance'] for h in hits if h.get('relevance') is not None), default=None)
@@ -432,22 +480,29 @@ def library_context(query: Annotated[str, Field(description="The user's question
             continue
         if absent:
             _log_miss(col, query, rel, absent, hits[:3])
+        chosen = _best_passages(scored, floor)
+        mine = {}
+        for p in chosen:
+            mine.setdefault(p['topic_id'], []).append(p)
+        by_id = {h['topic_id']: h for h in hits}
+        cut = max(floor or 0, (rel or 0) * MATCH_SHARE)
+        shown = [by_id[t] for t in mine if t in by_id]                                       # topics in the order of their best passage
+        shown += [h for h in hits[:k] if h['topic_id'] not in mine and (h.get('relevance') is None or h['relevance'] >= cut)][:max(0, k - len(shown))]
         out, legend = [], {'by_id': {}, 'list': []}
-        hist = _history(col, [h['topic_id'] for h in hits], include_history)
-        for h in hits:
+        hist = _history(col, [h['topic_id'] for h in shown], include_history)
+        for h in shown:
             ver, md = index.published(col.id, h['topic_id'])
             if not md:
                 continue
             if full_pages:
                 body = {'markdown': _short_citations(col, md, legend)}
             else:
-                ev = _evidence(md, h, index.passage_span(h['topic_id'], ver, h['idx']) if h.get('idx') is not None else None)
-                body = {'outline': _outline(md), **({'passage': _short_citations(col, ev, legend)} if ev else {})}
-            total += _tokens(body.get('markdown') or body.get('passage') or '')
+                ev = [{**e, 'text': _short_citations(col, e['text'], legend)} for e in _evidence_of(md, ver, h['topic_id'], mine.get(h['topic_id'], []))]
+                body = {'outline': _outline(md), **({'passages': ev} if ev else {})}
+            total += sum(_tokens(x) for x in ([body['markdown']] if 'markdown' in body else [e['text'] for e in body.get('passages', [])]))
             out.append({'topic': h['slug'], 'title': h['title'], 'type': h['topic_type'], 'kind_of': bridge.kinds_of(col.id, [h['topic_id']]).get(h['topic_id'], []), 'summary': h['summary'], 'score': round(h['score'], 4),
                         **({'relevance': round(h['relevance'], 3)} if h.get('relevance') is not None else {}), 'link': _link(col, h['slug']),
-                        'model': _model_of(col, h['topic_id']), **({'matched_section': h['section']} if h.get('section') else {}), **body,
-                        **_history_fields(hist, h['topic_id'], include_history)})
+                        'model': _model_of(col, h['topic_id']), **body, **_history_fields(hist, h['topic_id'], include_history)})
         if not out:
             continue
         ids = [topics.find(col.id, t['topic'])['id'] for t in out]

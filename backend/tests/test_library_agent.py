@@ -99,9 +99,10 @@ def test_context_returns_matched_passages_with_outline_per_collection_never_merg
     assert set(blocks) == {f'Alpha {MARK_A}', f'Bravo {MARK_B}'} and blocks[f'Bravo {MARK_B}']['usage'] == 'internal'
     top = blocks[f'Alpha {MARK_A}']['topics'][0]
     assert top['topic'] == 'refund-policy' and 'markdown' not in top and top['link'].endswith(blocks[f'Alpha {MARK_A}']['collection_id'])   # the matched part, not the page
-    assert 'thirty days' in top['passage'] and top['outline'][0] == 'Refund policy' and top['summary']
+    passage = top['passages'][0]['text']                                                       # the best passages of the page, each with its neighbours
+    assert 'thirty days' in passage and top['outline'][0] == 'Refund policy' and top['summary']
     # citations are short references with one legend per collection, and nothing is lost: each reference names a real source of the collection
-    assert '[source:' not in top['passage'] and '[s1]' in top['passage'] and 'context_chunks' not in top
+    assert '[source:' not in passage and '[s1]' in passage and 'context_chunks' not in top
     legend = blocks[f'Alpha {MARK_A}']['sources']
     assert [x['ref'] for x in legend] == ['s1'] and legend[0]['name'] == 'a.md' and legend[0]['link'] == f"/library/sources/{legend[0]['source_id']}?c={blocks[f'Alpha {MARK_A}']['collection_id']}"
     rel = blocks[f'Alpha {MARK_A}']['related']                                                # linked topics not already returned in full, and every typed link
@@ -112,7 +113,7 @@ def test_context_returns_matched_passages_with_outline_per_collection_never_merg
     assert not any(MARK_B in json.dumps(b) for n, b in blocks.items() if n.startswith('Alpha'))
     whole = mcp_call(client, library['toks']['ab'], 'library_context', {'query': 'refund thirty days', 'full_pages': True})
     wtop = [b for b in whole['results'] if b['collection'] == f'Alpha {MARK_A}'][0]['topics'][0]
-    assert wtop['markdown'].startswith('# Refund policy') and 'passage' not in wtop                                   # whole pages when asked
+    assert wtop['markdown'].startswith('# Refund policy') and 'passages' not in wtop                                   # whole pages when asked
     sec = mcp_call(client, library['toks']['a'], 'library_topic', {'collection': f'Alpha {MARK_A}', 'topic': 'refund-policy', 'section': top['outline'][0]})
     assert sec['section'] == 'Refund policy' and sec['markdown'].startswith('# Refund policy') and sec['outline'] == top['outline']
     assert 'error' in mcp_call(client, library['toks']['a'], 'library_topic', {'collection': f'Alpha {MARK_A}', 'topic': 'refund-policy', 'section': 'no such heading'})
@@ -256,6 +257,15 @@ def test_the_reranker_orders_topics_and_its_score_decides_answerable(client, lib
         ctx = mcp_call(client, library['toks']['a'], 'library_context', {'query': q})
         assert ctx['answerable'] is True and ctx['confidence'] == 'high' and ctx['meta']['best_relevance'] == 0.9
         assert ctx['results'][0]['topics'][0]['topic'] == 'premium-plan' and ctx['results'][0]['topics'][0]['relevance'] == 0.9
+        assert all(e['relevance'] == 0.9 for e in ctx['results'][0]['topics'][0]['passages'])
+        monkeypatch.setattr(rerank, 'scores', lambda query, docs: [0.9 if 'Premium' in d else 0.2 for d in docs])
+        far = mcp_call(client, library['toks']['a'], 'library_context', {'query': q})['results'][0]['topics']
+        assert 'passages' in far[0] and not any('passages' in t for t in far[1:])                     # under a quarter of the best: noise, no passage
+        settings.put('LIBRARY_RERANK_TOP', 1, 't')
+        monkeypatch.setattr(rerank, 'scores', fake)
+        one = mcp_call(client, library['toks']['a'], 'library_context', {'query': q})['results'][0]['topics']
+        assert sum(len(t.get('passages', [])) for t in one) == 1
+        settings.reset('LIBRARY_RERANK_TOP', 't')
         # below the floor: the documents do not cover the question; only the closest titles come back, and the question is logged for the collection
         monkeypatch.setattr(rerank, 'scores', lambda query, docs: [0.05] * len(docs))
         low = mcp_call(client, library['toks']['a'], 'library_context', {'query': 'what is the weather tomorrow'})
@@ -384,7 +394,7 @@ def test_a_credential_without_sources_gets_the_content_and_no_citation_apparatus
     n = mcp_call(client, normal, 'library_context', {'query': 'refund thirty days'})
     block, nblock = q['results'][0], n['results'][0]
     assert 'sources' not in block and 'sources' in nblock and 'collection_id' not in block and 'collection_id' in nblock
-    md_q, md_n = block['topics'][0]['passage'], nblock['topics'][0]['passage']
+    md_q, md_n = block['topics'][0]['passages'][0]['text'], nblock['topics'][0]['passages'][0]['text']
     assert '[s1]' in md_n and '[s' not in md_q and '[source:' not in md_q and md_q.count('thirty days') == md_n.count('thirty days')
     assert 'link' not in set(_everything(q)) and 'link' in set(_everything(n))
     assert ' .' not in md_q and ' ,' not in md_q                                                    # no gap left where a marker stood
@@ -439,17 +449,22 @@ def test_the_evidence_is_the_matched_passage_with_its_neighbours_cut_from_the_pa
         rows = c.execute('SELECT id, idx, text, char_start, char_end FROM library.topic_chunk WHERE topic_id=%s AND version=1 ORDER BY idx', (tid,)).fetchall()
     assert len(rows) > 4 and all(r['char_start'] is not None for r in rows) and ' '.join(rows[3]['text'].split()) == ' '.join(md[rows[3]['char_start']:rows[3]['char_end']].split())
     w = lambda t: ' '.join(t.split())
-    ev = w(agent._evidence(md, {'idx': 3, 'text': rows[3]['text']}, index.passage_span(tid, 1, 3)))
-    assert ev.startswith(w(rows[2]['text'])[:30]) and ev.endswith(w(rows[4]['text'])[-30:]) and ev.count('## Part 3') == 1        # nothing repeated by the overlap
+    p = lambda i: {'idx': i, 'text': rows[i]['text'], 'section': None, 'relevance': 0.5}
+    ev = agent._evidence_of(md, 1, tid, [p(3)])
+    assert len(ev) == 1 and w(ev[0]['text']).startswith(w(rows[2]['text'])[:30]) and w(ev[0]['text']).endswith(w(rows[4]['text'])[-30:])
+    assert ev[0]['text'].count('## Part 3') == 1                                                       # nothing repeated by the overlap
+    two = agent._evidence_of(md, 1, tid, [p(4), p(3)])                                              # neighbouring passages: one stretch of the page
+    assert len(two) == 1 and w(two[0]['text']).startswith(w(rows[2]['text'])[:30]) and w(two[0]['text']).endswith(w(rows[5]['text'])[-30:])
+    apart = agent._evidence_of(md, 1, tid, [p(len(rows) - 1), p(1)])                                # apart: two stretches, in page order
+    assert len(apart) == 2 and w(rows[1]['text'])[:30] in w(apart[0]['text']) and w(rows[-1]['text'])[-30:] in w(apart[1]['text'])
     with db.conn() as c:
         ids = [r['id'] for r in rows]
         c.execute('UPDATE library.topic_chunk SET char_start=NULL, char_end=NULL WHERE topic_id=%s', (tid,))                  # stored before places were recorded
-    assert index.passage_span(tid, 1, 3) is None and agent._evidence(md, {'idx': 3, 'text': 'stored text'}, None) == 'stored text'
+    assert index.passage_span(tid, 1, 3) is None and agent._evidence_of(md, 1, tid, [{'idx': 3, 'text': 'stored text', 'section': None, 'relevance': None}])[0]['text'] == 'stored text'
     assert index.fill_positions() >= len(rows)
     with db.conn() as c:
         again = c.execute('SELECT id, char_start, char_end FROM library.topic_chunk WHERE topic_id=%s AND version=1 ORDER BY idx', (tid,)).fetchall()
     assert [r['id'] for r in again] == ids and [(r['char_start'], r['char_end']) for r in again] == [(r['char_start'], r['char_end']) for r in rows]     # same passages, same places
-    assert agent._evidence(md, {'idx': None, 'text': 'a summary'}, None) == ''
     title, sec = agent._section('# A\n\nx\n\n## B\n\nb text\n\n### B1\n\nb1\n\n## C\n\nc', 'b')
     assert title == 'B' and sec == '## B\n\nb text\n\n### B1\n\nb1'
     assert agent._outline('# A\n\n## B\n\n### B1') == ['A', '  B', '    B1']

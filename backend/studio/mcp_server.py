@@ -66,7 +66,7 @@ Call `library_context` with the question. If `answerable` is false, the document
 code of the question, the documents never mention it: say so instead of assuming (a list of supported systems that does not name it is not a yes, and
 not always a no). `answerable` true is a hint, not a verdict: it means the pages are about the question, not that they state the answer. Before
 answering, check that a returned passage states the fact (more carefully with `confidence` low). Each topic comes with its summary, its `outline` of
-headings and the `passage` the question matched; when the passage does not settle it, read the section that should (`library_topic` with `section`, a
+headings and the `passages` that best match the question; when they do not settle it, read the section that should (`library_topic` with `section`, a
 heading of the outline) or the whole page before saying the documents do not state it. Base the answer on what the tools returned; for the exact quote of a fact use `library_topic_claims`; for a detail a page lacks use `library_source_search` / `library_source`. Never guess
 slugs: use only those the tools returned. If topics conflict, say so first. Pages state what is current; facts a newer document replaced are history,
 returned only with `include_history=true` (on every document tool): use it when the question is about the past or what changed. `earlier_facts` on a

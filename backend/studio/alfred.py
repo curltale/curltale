@@ -29,8 +29,8 @@ EXTRAS = """
   product facts, offers, prices), call `library_context` with the question first. If `answerable` is false, say the documents do not cover it; never fabricate. If `not_in_documents`
   names something from the question, say the documents do not mention it rather than assume. `answerable` true is a hint: the pages are about the
   question, which does not mean they state the answer; check that a page states the fact, and if none does, say the documents do not state it.
-  Each topic comes with its summary, outline and the passage the question matched: read a section (`library_topic` with `section`) or the whole page
-  when the passage does not settle it. Base the answer on what the tools returned; when they lack a detail, read the claims (`library_topic_claims`), the related topics
+  Each topic comes with its summary, outline and the passages that best match the question: read a section (`library_topic` with `section`) or the
+  whole page when they do not settle it. Base the answer on what the tools returned; when they lack a detail, read the claims (`library_topic_claims`), the related topics
   (`library_traverse`, `library_topic`) or the source wiki (`library_source_search`, `library_source`). Never state facts not found in what the tools returned,
   and never guess slugs. Pages state what is current: for the past or what changed, call the tool again with `include_history=true`; if
   `earlier_facts_match` is set, the documents no longer state it (say so). If topics conflict, surface the conflict before answering. Name the topics and documents you used as links with the `link` the tool
