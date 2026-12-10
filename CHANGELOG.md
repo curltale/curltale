@@ -2,6 +2,38 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [0.5.0] - 2026-12-10
+
+Answers from documents are found more reliably, say honestly when the documents do not cover a question, and pages no longer state numbers or out-of-date facts their documents do not support.
+
+### Added
+- **A reranker, built in and on by default.** A small cross-encoder (jina-reranker-v1-turbo-en, int8, Apache-2.0, baked into the image: about 40 MB) reads the best passages of a question whole and scores how well each answers it. Topics are ordered by that score. *Use the built-in reranker* (`RERANK_LOCAL`) turns it off. An external Cohere-style `/rerank` endpoint replaces it (`RERANK_URL`, `RERANK_MODEL`, `RERANK_API_KEY` on Settings > AI). If it fails, search goes on without reranking. The built-in model is trained on English: for other languages use a multilingual external one.
+- **`answerable` and `confidence` on every answer from the documents.** A collection's documents cover a question only when its best reranker score reaches *Smallest reranker score for an answer* (`LIBRARY_MIN_RELEVANCE`, 0.09; 0.08 for Cohere rerank-5-fast) and enough of its words occur in the collection (`LIBRARY_MIN_WORDS`, 2). Otherwise agents get only the closest topics, with `best_relevance` and `words_found`, and are told to say the documents do not cover it. `confidence` is `high`, `low` or `none`; `not_in_documents` names the names and codes of the question that no page contains.
+- **Word search is BM25 in each collection's language.** Computed in plain SQL on PostgreSQL's text search, with no extension: common words are ignored, words are reduced to their stem, rare words weigh more. Codes the parser would split (`RC-03`, `SERVICE_ROLE`) are also kept whole. `LIBRARY_LANGUAGE` (`english`) sets the default and each collection can set its own; the choices are the text search languages of the database (28 in PostgreSQL 16) plus `simple` for several languages. `GET /api/library/collections` returns them as `languages`.
+- **The number check.** Every number, amount, percentage, date and code on a source page or topic page must be in the text it was written from, compared as values: "thirty days" and "30 days", "1,250" and "1 250", "01.03.2026" and "1 March 2026", "18:00" and "6 pm" agree, with month names and number words of 56 languages (generated from Unicode CLDR and num2words by `devtools/numwords_build.py`; neither is a runtime dependency). A source page with such a number is corrected by its writer, and waits as *needs review* if it is still there (*NUMBER* objections). A topic version is written once more with the numbers named, and then held: *States numbers its documents do not* (`unsupported_numbers`).
+- **Earlier facts, on request.** A fact is superseded only when a new version of its document no longer states it, when its document is deleted, or when a newer document states it differently. Pages state what is current; earlier facts are kept with their quotes, and `library_context`, `library_search`, `library_topic`, `library_topic_claims` and `library_traverse` take `include_history` to return them (at most 20 per topic).
+- **A document's own date.** When its source page is approved, one small model call reads the date the document states for itself (an effective, version or issue date). It decides, in code, which of two different statements is current, in whatever order the documents were added; when a document states none, the day its current version was added counts. A new edition updates its subject's topic whether it is newer or older.
+- **Topic pages keep their verified facts.** A new version must still state every verified fact another document supports; it is written once more with the missing facts named, and then held: *Leaves out verified facts* (`missing_facts`). An approval that would lose facts or add unsupported numbers publishes nothing and says why. Health lists verified facts their page no longer states.
+- **The miss log.** Questions the documents did not cover, or that named something they never mention, are kept per collection for `LIBRARY_MISS_DAYS` days: `GET /api/library/collections/{ref}/misses`.
+- **Measuring answers from documents.** `devtools/docseval.py` builds a test collection from a folder of documents and asks a case file of questions through MCP, as an agent would: recall at 1, 5 and 10, whether the answer is in the response, replaced values, unrelated and near questions marked answerable, answerable questions refused, size and time, each with its count and 95% range. `calibrate` sets the reranker's floor from saved runs. The repository includes a fictional company to test against (`evals/`), with its ontology and about 190 questions, and 150 shared unrelated questions. `devtools/planted.py` plants wrong numbers in source pages and checks what catches them.
+
+### Changed
+- **Passages: one size, one cutter.** Source text, source pages and topic pages are cut into passages of three quarters of `EMBEDDING_MAX_TOKENS` (now 300, was 512), each repeating the last eighth of the one before and embedded with its page title and section in front. A changed size or cutting rule cuts every collection again at start-up.
+- **`library_context` returns a map and the evidence.** For each matching topic: its summary, outline and the matched passage with the ones before and after, plus the graph of related topics. `full_pages=true` returns whole pages; `library_topic` reads one section by its heading.
+- **A disagreement needs two statements that cannot both be true.** Different cases (another plan, another country) and values for different dates are kept side by side, not held. A contradiction is held only when the documents' dates and words do not settle it.
+- **Writers write in the language of the document.**
+- The fact check of topic pages compares numbers as values and words by their stem in the collection's language.
+
+### Results
+Measured on two evaluation corpora (the project's documentation and a fictional company), about 255 answerable and 300 unrelated questions. With the built-in reranker: the right topic in the first five for 97% of answerable questions and first for 84%, none refused, about 9% of unrelated questions still marked answerable (with low confidence). With Cohere rerank-5-fast: 98%, 93%, none refused, 0.3%. The number check caught every planted invented number (39 of 39, in English and Italian) with no false alarm on 75 unchanged source pages.
+
+### Upgrade
+- The first start cuts every collection's passages again and fills their embeddings in the background (about 1.7 passages a second on a small server; 6,500 take about an hour). Word search works at once; search by meaning finds less until it finishes.
+- Existing collections use `LIBRARY_LANGUAGE`; set the language of a collection that is not in English.
+- Existing topic pages and documents keep how they were written: documents get their own date, and pages drop earlier values told as prose, when they are added, replaced or refreshed. To rewrite a collection at once, export it, then delete and upload its documents again.
+- The new defaults are `EMBEDDING_MAX_TOKENS=300` and `LIBRARY_MIN_RELEVANCE=0.09`. A `.env` copied from an earlier `.env.example` sets `EMBEDDING_MAX_TOKENS=512`: change it to 300 (as accurate, about 35% faster), or remove it. After changing the reranker, set its floor (`docseval.py calibrate`).
+- Changing the embedding model for another of the same size is not detected; see the Limits page.
+
 ## [0.4.3] - 2026-11-19
 
 ### Changed
