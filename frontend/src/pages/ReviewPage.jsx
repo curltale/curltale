@@ -43,7 +43,7 @@ export function ReviewList() {
         <Section title="Held changes" hint="They contradict a published page, or look like an existing topic. Readers still see the old page." count={d.held_changes.length}>
           {d.held_changes.map((k) => (
             <Link key={k.id} to={`/library/review/${k.id}?c=${cid}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none', padding: '10px 0', borderTop: '1px solid var(--line)' }}>
-              <div className="row"><strong>{k.title}</strong><Pill tone={KIND[k.kind][1]}>{KIND[k.kind][0]}</Pill>{k.approving && <Pill tone="accent">approving…</Pill>}<span className="right small muted">{new Date(k.created_at).toLocaleString()}</span></div>
+              <div className="row"><strong>{k.title}</strong><Pill tone={KIND[k.kind][1]}>{KIND[k.kind][0]}</Pill>{k.approving && <Pill tone="accent">approving…</Pill>}{k.rewriting && <Pill tone="accent">writing again…</Pill>}<span className="right small muted">{new Date(k.created_at).toLocaleString()}</span></div>
               <div className="small muted" style={{ marginTop: 4 }}>{k.description}</div></Link>))}
         </Section>
         <Section title="Source pages with objections" hint="The checker still disagrees with the page after its corrections." count={d.pages.length}>
@@ -79,6 +79,7 @@ const DONE = {
   approved: 'Approved. Readers now see the page with this change.',
   rejected: 'Rejected. The page stays as it was.',
   redirected: 'Merged into the existing topic.',
+  rewritten: 'Written again: the new page states every verified fact and only numbers its documents hold, so it is published.',
 }
 
 export function ConflictPage() {
@@ -90,17 +91,24 @@ export function ConflictPage() {
   const load = () => api.get(url).then((x) => { setD(x); return x }).catch((e) => setErr(e.message))
   useEffect(() => { load() }, [kid, cid])
   const approving = d?.conflict.status === 'open' && d?.approval?.status === 'approving'
-  useEffect(() => {                                                       // the page is being written in the background: follow it until it is decided
-    if (!approving) return
-    const t = setInterval(() => { load().then((x) => { if (x && x.conflict.status === 'approved') setNotice(DONE.approved) }) }, 3000)
+  const writing = d?.conflict.status === 'open' && d?.rewrite?.status === 'writing'
+  useEffect(() => {                                                       // the page is being written in the background: follow it until it is done
+    if (!approving && !writing) return
+    const t = setInterval(() => {
+      load().then((x) => {
+        if (!x) return
+        if (x.conflict.status !== 'open') setNotice(DONE[x.conflict.status] || 'Done.')
+        else if (writing && x.rewrite?.status === 'done') setNotice('Written again, and still held: the new attempt is below, with what it still lacks. You can approve it, reject it or write it again.')
+      })
+    }, 3000)
     return () => clearInterval(t)
-  }, [approving])
+  }, [approving, writing])
   const act = async (what, body, label) => {
     setBusy(label); setErr(''); setNotice('')
     try {
       const r = await api.post(`${url}/${what}`, body)
       const x = await load()
-      if (r?.status !== 'approving') setNotice(DONE[x?.conflict.status] || 'Done.')
+      if (r?.status !== 'approving' && r?.status !== 'writing') setNotice(DONE[x?.conflict.status] || 'Done.')
     } catch (e) { setErr(e.message) }
     setBusy('')
   }
@@ -115,14 +123,17 @@ export function ConflictPage() {
       {notice && <div className="banner ok">{notice} {k.status !== 'rejected' && d.topic.status !== 'archived' && <Link to={`/library/topics/${d.topic.slug}?c=${cid}`}>Open the topic</Link>} · {back}</div>}
       {err && <div className="banner bad">{err}</div>}
       {approving && <div className="banner info">Approving: the AI model is writing the page again with this change, on top of the page readers see now. This usually takes a minute or two. You can leave this page; the change stays in the review queue, marked approving, until it is published.</div>}
+      {writing && <div className="banner info">Writing again: the AI model is writing the page from the source{d.current ? ', on top of the page readers see now, keeping every fact its other sources support' : ''}. If the new page passes the checks it is published; if not, it replaces the one below and stays here for you. This usually takes a minute or two; you can leave this page.</div>}
+      {open && !writing && d.rewrite?.status === 'failed' && <div className="banner bad">Writing it again did not go through: {d.rewrite.error}. Nothing was changed.</div>}
       {open && d.approval?.status === 'failed' && <div className="banner bad">The last approval did not go through: {d.approval.error}. Nothing was changed; you can approve it again.</div>}
       <div className="banner">{k.description}</div>
       {open && d.page_moved_on && !approving && <div className="banner warn">The page has changed since this was held (another update was published). Approving writes the page again with the AI model, applying this change on top of the current page, so the result can differ from the preview below.</div>}
       {d.contradicts && <div className="card" style={{ marginBottom: 14, borderColor: 'var(--warn)' }}><div className="small muted">The claim it contradicts</div><div style={{ marginTop: 4 }}><b>{d.contradicts.n}.</b> {d.contradicts.text}</div></div>}
       {d.duplicate_of && <div className="card" style={{ marginBottom: 14 }}><div className="small muted">Existing topic it resembles</div><div style={{ marginTop: 4 }}><Link to={`/library/topics/${d.duplicate_of.slug}?c=${cid}`}><b>{d.duplicate_of.title}</b></Link>: {d.duplicate_of.summary}</div></div>}
-      {open && canWrite && !approving && <div className="row" style={{ marginBottom: 14 }}>
+      {open && canWrite && !approving && !writing && <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn primary" disabled={!!busy} onClick={() => act('approve', undefined, 'approve')}>{busy === 'approve' ? 'Approving…' : k.kind === 'duplicate_topic' ? 'Keep it as a separate topic' : 'Approve the change'}</button>
         {k.kind === 'duplicate_topic' && d.duplicate_of && <button className="btn" disabled={!!busy} onClick={() => act('redirect', {}, 'redirect')}>{busy === 'redirect' ? 'Merging…' : `Merge into “${d.duplicate_of.title}”`}</button>}
+        {d.can_rewrite && <button className="btn" disabled={!!busy} title="Write the page again with the AI model, naming what this version lacks; it is published if it passes the checks" onClick={() => act('rewrite', undefined, 'rewrite')}>{busy === 'rewrite' ? 'Starting…' : 'Write again'}</button>}
         <button className="btn danger" disabled={!!busy} onClick={() => act('reject', undefined, 'reject')}>{busy === 'reject' ? 'Rejecting…' : 'Reject'}</button></div>}
       {open && !canWrite && <p className="small muted">You can read this but not decide: that needs write access and the editor role.</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start' }}>

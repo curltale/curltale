@@ -335,6 +335,21 @@ def approve_change(job, ctx):
     ctx.progress(f'published as version {version}', 100)
 
 
+@jobs.handler('topic.rewrite')
+def rewrite_change(job, ctx):
+    """A held change a person asked to have written again: published when the new page passes the checks, held again (as the new attempt) when not."""
+    col, kid = job['collection_id'], int((job['payload'] or {}).get('conflict_id') or 0)
+    ctx.progress('writing the page again', 20)
+    try:
+        outcome, version = topics.rewrite(col, kid, job['created_by'] or 'system')
+    except LookupError:
+        ctx.progress('already decided', 100)
+        return
+    except (topics.WriterFailed, topics.WriterUnavailable) as e:
+        raise jobs.Permanent(str(e))
+    ctx.progress(f'published as version {version}' if outcome == 'rewritten' else f'still held, as version {version}', 100)
+
+
 @jobs.handler('topic.link_model')
 def link_model(job, ctx):
     """Connect new and changed topics to the entities of the governed model they are about."""

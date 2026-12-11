@@ -380,7 +380,7 @@ def test_an_update_that_drops_another_sources_fact_is_held_and_approving_it_with
     _run()
     t = _topic(client, a)
     assert t['version'] == 2 and 'monthly plan' not in t['markdown']                   # a person accepted the page without it
-    assert 2 not in [c['n'] for c in t['claims']]                                      # and the fact is withdrawn, not left active and unstated
+    assert [c['n'] for c in t['claims']] == [1]                                        # and the fact is withdrawn, not left active and unstated; the one both state stays
 
 
 def _inventing(monkeypatch, times):
@@ -467,3 +467,117 @@ def test_an_older_document_does_not_replace_a_newer_fact_its_claim_is_history_at
     with db.conn() as c:
         st = c.execute("SELECT status FROM library.claim WHERE text LIKE '%%fourteen%%'").fetchone()['status']
     assert st == 'superseded'
+
+
+def _held_without_anothers_fact(client, a, monkeypatch, gate):
+    """refund-policy built from one.md, with its monthly rule also stated by another source; two.md's update leaves the rule out twice and is held."""
+    gate([analysis(dict(REFUNDS, links=[])), analysis(dict(REFUNDS, action='update', existing_slug='refund-policy', aliases=[], links=[]))])
+    _as(client, 'ann'); _upload(client, a, 'one.md', DOC)
+    _run()
+    real, forgets, seen = topics.write_topic_markdown, [True], {}
+    def forgetful(cid, sid, cand, source_md, existing='', **kw):
+        seen.update(existing=existing, strict=kw.get('strict'))
+        md = real(cid, sid, cand, source_md, existing, **kw)
+        return md.replace('- A monthly plan ends with the billing period.', '- (left out)') if forgets[0] else md
+    monkeypatch.setattr(topics, 'write_topic_markdown', forgetful)
+    with db.conn() as c:
+        tid = c.execute("SELECT id FROM library.topic WHERE slug='refund-policy'").fetchone()['id']
+        c.execute("INSERT INTO library.claim_source (collection_id,claim_id,source_id,quote) SELECT collection_id, id, NULL, 'Monthly plans end with the billing period' FROM library.claim WHERE topic_id=%s AND n=2", (tid,))
+    _upload(client, a, 'two.md', DOC + OTHER)
+    _run()
+    ks = client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts']
+    assert len(ks) == 1 and ks[0]['kind'] == 'missing_facts'
+    return ks[0]['id'], tid, forgets, seen
+
+
+def test_writing_a_held_page_again_keeps_every_sources_facts_and_publishes_it_when_it_passes(client, world, gate, monkeypatch):
+    a = world['a']['id']
+    kid, tid, forgets, seen = _held_without_anothers_fact(client, a, monkeypatch, gate)
+    d = client.get(f'/api/library/collections/{a}/conflicts/{kid}').json()
+    assert d['can_rewrite'] is True and d['rewrite'] is None
+    forgets[0] = False                                                                  # the model writes well this time
+    r = client.post(f'/api/library/collections/{a}/conflicts/{kid}/rewrite')
+    assert r.status_code == 200 and r.json()['status'] == 'writing'
+    assert client.get(f'/api/library/collections/{a}/inbox').json()['held_changes'][0]['rewriting'] is True
+    assert client.get(f'/api/library/collections/{a}/conflicts/{kid}').json()['rewrite']['status'] == 'writing'
+    assert client.post(f'/api/library/collections/{a}/conflicts/{kid}/rewrite').json()['status'] == 'writing'          # a second click queues nothing more
+    with db.conn() as c:                                                                # nothing else starts on this change while it is written
+        assert c.execute("SELECT count(*) AS n FROM library.job WHERE kind IN ('topic.approve','topic.rewrite') AND status IN ('queued','running')").fetchone()['n'] == 1
+    _run()
+    d = client.get(f'/api/library/collections/{a}/conflicts/{kid}').json()
+    assert d['conflict']['status'] == 'rewritten' and d['conflict']['decided_by'] == 'ann' and 'published as version 3' in d['rewrite']['outcome']
+    t = _topic(client, a)
+    assert t['version'] == 3 and 'monthly plan ends' in t['markdown'] and "written again at ann's request, on top of version 1" in t['versions'][0]['update_reason']
+    assert seen['strict'] is True and seen['existing']                                  # written on top of the page readers saw
+    assert [c['n'] for c in t['claims']] == [1, 2]                                     # every fact stays active: one.md and another source still state them
+    assert sorted(s['name'] for s in t['sources']) == ['one.md', 'two.md']              # and the held source now counts
+    with db.conn() as c:
+        assert c.execute('SELECT status FROM library.topic_version WHERE topic_id=%s AND version=2', (tid,)).fetchone()['status'] == 'held'   # the held one stays as it was reviewed
+        assert c.execute("SELECT count(*) AS n FROM library.claim WHERE topic_id=%s AND status='pending'", (tid,)).fetchone()['n'] == 0
+
+
+def test_a_page_written_again_that_still_fails_replaces_the_held_one_and_stays_for_a_person(client, world, gate, monkeypatch):
+    a = world['a']['id']
+    kid, tid, _, _ = _held_without_anothers_fact(client, a, monkeypatch, gate)          # the writer still leaves the rule out
+    client.post(f'/api/library/collections/{a}/conflicts/{kid}/rewrite')
+    _run()
+    d = client.get(f'/api/library/collections/{a}/conflicts/{kid}').json()
+    k = d['conflict']
+    assert k['status'] == 'open' and k['version'] == 3 and k['base_version'] == 1 and k['kind'] == 'missing_facts'
+    assert '(2) A monthly plan ends with the billing period.' in k['description'] and 'still held, as version 3' in d['rewrite']['outcome']
+    assert _topic(client, a)['version'] == 1                                            # readers keep the page that states it
+    with db.conn() as c:
+        assert c.execute('SELECT status FROM library.topic_version WHERE topic_id=%s AND version=2', (tid,)).fetchone()['status'] == 'rejected'
+    client.post(f'/api/library/collections/{a}/conflicts/{kid}/approve')                # a person can still accept the page without the fact
+    _run()
+    assert _topic(client, a)['version'] == 3 and topics.conflict_detail(a, kid)['status'] == 'approved'
+
+
+def test_a_new_topic_held_for_a_number_no_document_holds_is_published_when_written_again(client, world, gate, monkeypatch):
+    a = world['a']['id']
+    gate([analysis(dict(REFUNDS, links=[]))])
+    told = _inventing(monkeypatch, 2)
+    _as(client, 'ann'); _upload(client, a, 'one.md', DOC)
+    _run()
+    ks = client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts']
+    assert len(ks) == 1 and ks[0]['kind'] == 'unsupported_numbers'
+    client.post(f"/api/library/collections/{a}/conflicts/{ks[0]['id']}/rewrite")
+    _run()
+    assert told[2] is None and topics.conflict_detail(a, ks[0]['id'])['status'] == 'rewritten'   # written from scratch, not told the old page's numbers
+    t = _topic(client, a)
+    assert t['version'] == 2 and '300' not in t['markdown'] and [s['name'] for s in t['sources']] == ['one.md'] and [c['n'] for c in t['claims']] == [1, 2]
+    assert "written again at ann's request" in t['versions'][0]['update_reason'] and 'on top of' not in t['versions'][0]['update_reason']
+
+
+def test_only_a_change_the_checks_held_can_be_written_again_and_only_with_an_ai_model(client, world, gate, monkeypatch):
+    a = world['a']['id']
+    gate([analysis(dict(REFUNDS, links=[])), analysis(_contradiction())])
+    _two_sources(client, a, None)
+    k = client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts'][0]
+    assert client.get(f"/api/library/collections/{a}/conflicts/{k['id']}").json()['can_rewrite'] is False
+    assert client.post(f"/api/library/collections/{a}/conflicts/{k['id']}/rewrite").status_code == 422      # a contradiction is a person's call
+    with db.conn() as c:
+        c.execute("UPDATE library.topic_conflict SET kind='missing_facts', contradicts_n=NULL WHERE id=%s", (k['id'],))
+    from studio import llm
+    monkeypatch.setattr(llm, 'available', lambda: False)
+    r = client.post(f"/api/library/collections/{a}/conflicts/{k['id']}/rewrite")
+    assert r.status_code == 409 and 'no AI model is set' in r.json()['detail']
+    _as(client, 'bob')
+    assert client.post(f"/api/library/collections/{a}/conflicts/{k['id']}/rewrite").status_code == 403
+
+
+def test_approving_a_held_update_withdraws_only_what_its_source_alone_stated_before(client, world, gate, monkeypatch):
+    """A bug found writing pages again: approving a held update superseded every claim its source had a quote on, including the facts it restated
+    and those other documents state, so a topic built from several sources lost them."""
+    a = world['a']['id']
+    kid, tid, _, _ = _held_without_anothers_fact(client, a, monkeypatch, gate)
+    with db.conn() as c:                                                                # two.md's earlier version also stated a fact the held one drops
+        k = topics.conflict_detail(a, kid)
+        v = c.execute('SELECT max(wiki_version) AS v FROM library.claim_source WHERE source_id=%s', (k['source_id'],)).fetchone()['v']
+        old = c.execute("INSERT INTO library.claim (collection_id,topic_id,n,text,kind,status) VALUES (%s,%s,7,'Gift cards are not refundable.','rule','active') RETURNING id", (a, tid)).fetchone()['id']
+        c.execute('INSERT INTO library.claim_source (collection_id,claim_id,source_id,quote,wiki_version) VALUES (%s,%s,%s,%s,%s)', (a, old, k['source_id'], 'Gift cards are not refundable', v - 1))
+    client.post(f'/api/library/collections/{a}/conflicts/{kid}/approve')
+    _run()
+    with db.conn() as c:
+        st = {r['n']: r['status'] for r in c.execute('SELECT n, status FROM library.claim WHERE topic_id=%s', (tid,)).fetchall()}
+    assert st == {1: 'active', 2: 'superseded', 7: 'superseded'}                       # restated: stays; withdrawn by the review: goes; dropped by its source: goes

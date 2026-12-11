@@ -895,7 +895,7 @@ def approval_job(cid, conflict_id):
 def queue_approval(cid, conflict_id, user):
     """Approve in the background (the page is written again by the AI model). -> False when an approval of this change is already waiting or running."""
     with conn() as c:
-        if c.execute("SELECT 1 FROM library.job WHERE kind='topic.approve' AND collection_id=%s AND payload->>'conflict_id'=%s AND status IN ('queued','running')",
+        if c.execute("SELECT 1 FROM library.job WHERE kind IN ('topic.approve','topic.rewrite') AND collection_id=%s AND payload->>'conflict_id'=%s AND status IN ('queued','running')",
                      (cid, str(conflict_id))).fetchone():
             return False
         c.execute("INSERT INTO library.job (kind,collection_id,payload,created_by,max_attempts) VALUES ('topic.approve',%s,%s,%s,1)", (cid, J({'conflict_id': conflict_id}), user))
@@ -935,12 +935,27 @@ def approve(cid, conflict_id, user):
             raise WriterFailed(f'the page written again leaves out verified facts, so nothing was published: {missing_text(lost)}'[:600])
         if bad:
             raise WriterFailed(f'the page written again states numbers no document contains, so nothing was published: {", ".join(bad)}'[:600])
+    reason = f"Held change (version {k['version']}) approved by {user}, applied on top of version {current}" if rewrite else None
+    return _publish(cid, k, user, pending, gone, markdown if rewrite else None, reason, 'approved')
+
+
+def _publish(cid, k, user, pending, gone, markdown, reason, decision):
+    """Publish a held change in one transaction: the source's pending claims become active (its earlier ones on the topic are superseded), a
+    contradicted claim and the facts in `gone` are superseded, the source counts for the topic. `markdown`: a page written again, published as a new
+    version with `reason`; None publishes the held version itself. The conflict is closed as `decision` by `user`. -> the published version."""
+    conflict_id, tid, sid = k['id'], k['topic_id'], k['source_id']
     with conn() as c:
         if c.execute('SELECT status FROM library.topic_conflict WHERE id=%s FOR UPDATE', (conflict_id,)).fetchone()['status'] != 'open':
             raise LookupError('no such open conflict')                                 # decided by someone else while the page was written
-        if sid:
-            c.execute("UPDATE library.claim SET status='superseded', superseded_at=now() WHERE topic_id=%s AND status='active' AND id IN (SELECT claim_id FROM library.claim_source WHERE source_id=%s) AND NOT (id = ANY(%s))",
-                      (tid, sid, [p['id'] for p in pending]))
+        if sid:                                                                         # the source's earlier claims its held version no longer states
+            cur = c.execute('SELECT max(cs.wiki_version) AS v FROM library.claim_source cs JOIN library.claim cl ON cl.id=cs.claim_id WHERE cl.topic_id=%s AND cs.source_id=%s',
+                            (tid, sid)).fetchone()['v']
+            old = c.execute("SELECT cl.id, EXISTS (SELECT 1 FROM library.claim_source o WHERE o.claim_id=cl.id AND o.source_id IS DISTINCT FROM %s) AS shared FROM library.claim cl "
+                            "WHERE cl.topic_id=%s AND cl.status='active' AND NOT (cl.id = ANY(%s)) AND EXISTS (SELECT 1 FROM library.claim_source cs WHERE cs.claim_id=cl.id AND cs.source_id=%s) "
+                            "AND NOT EXISTS (SELECT 1 FROM library.claim_source cs WHERE cs.claim_id=cl.id AND cs.source_id=%s AND cs.wiki_version IS NOT DISTINCT FROM %s)",
+                            (sid, tid, [p['id'] for p in pending], sid, sid, cur)).fetchall()
+            c.execute("UPDATE library.claim SET status='superseded', superseded_at=now() WHERE id = ANY(%s)", ([r['id'] for r in old if not r['shared']],))
+            c.execute('DELETE FROM library.claim_source WHERE source_id=%s AND claim_id = ANY(%s)', (sid, [r['id'] for r in old if r['shared']]))   # another source still states it
         c.execute("UPDATE library.claim SET status='active' WHERE id = ANY(%s)", ([p['id'] for p in pending],))
         apply_replacements(c, tid)
         if k['contradicts_n'] is not None:
@@ -950,20 +965,83 @@ def approve(cid, conflict_id, user):
         if sid:                                                                         # the source now counts for this topic
             c.execute('INSERT INTO library.topic_source (collection_id,topic_id,source_id,wiki_version) SELECT %s,%s,%s,max(version) FROM library.wiki_version WHERE source_id=%s '
                       'ON CONFLICT (topic_id, source_id) DO UPDATE SET wiki_version=EXCLUDED.wiki_version', (cid, tid, sid, sid))
-        if rewrite:
+        if markdown is not None:
             ver = _version(c, tid)
             c.execute("INSERT INTO library.topic_version (collection_id,topic_id,version,markdown,update_reason,status) VALUES (%s,%s,%s,%s,%s,'published')",
-                      (cid, tid, ver, markdown, f"Held change (version {k['version']}) approved by {user}, applied on top of version {current}"))
+                      (cid, tid, ver, markdown, reason))
         else:
             ver = k['version']
             c.execute("UPDATE library.topic_version SET status='published' WHERE topic_id=%s AND version=%s", (tid, ver))
         c.execute("UPDATE library.topic SET status='active', needs_revision=false, updated_at=now() WHERE id=%s", (tid,))
-        c.execute("UPDATE library.topic_conflict SET status='approved', decided_by=%s, decided_at=now() WHERE id=%s", (user, conflict_id))
-    if rewrite:                                                                        # a held version was indexed when it was stored
+        c.execute("UPDATE library.topic_conflict SET status=%s, decided_by=%s, decided_at=now() WHERE id=%s", (decision, user, conflict_id))
+    if markdown is not None:                                                           # a held version was indexed when it was stored
         index.index_topic(cid, tid, ver, markdown)
     index.embed_topic(cid, tid)
     embed_missing(cid)
     return ver
+
+
+REWRITABLE = ('missing_facts', 'unsupported_numbers')
+
+
+def rewrite(cid, conflict_id, user):
+    """Write a held page again from scratch, as the pipeline would have: on top of the page readers see now (when the topic exists, whatever sources
+    built it), with the held source's claims, and every fact that another source supports named as a fact it must state. A page that passes both
+    checks is published at once and the change closes as 'rewritten'; one that still fails replaces the held version, so the review shows the new
+    attempt and what it still lacks. Only for changes held by the checks (REWRITABLE) that came from a source: a contradiction or a duplicate is a
+    person's call. -> ('rewritten', the published version) or ('held', the new held version)."""
+    k = conflict_detail(cid, conflict_id)
+    if not k or k['status'] != 'open' or k['kind'] not in REWRITABLE or not k['source_id']:
+        raise LookupError('no such open change to write again')
+    if not (llm.available() and S.trusted(cid).allow_ai):
+        raise WriterUnavailable('writing the page again needs the AI model, and no AI model may be used for this collection')
+    tid, sid = k['topic_id'], k['source_id']
+    _, wiki_md = index.approved_wiki(cid, sid)
+    if not wiki_md:
+        raise WriterFailed('the source of this change no longer has an approved page to write from')
+    with conn() as c:
+        pending = c.execute("SELECT cl.id, cl.n, cl.text, cl.kind, cs.quote FROM library.claim cl JOIN library.claim_source cs ON cs.claim_id=cl.id AND cs.source_id=%s WHERE cl.topic_id=%s AND cl.status='pending'",
+                            (sid, tid)).fetchall()
+        row = c.execute('SELECT title, topic_type, summary, slug FROM library.topic WHERE id=%s', (tid,)).fetchone()
+        current = _published_version(c, tid)
+        keep = kept_claims(c, tid, sid)                                                # what the other sources support stays, all of it
+        old_claims = [dict(x) for x in active_claims_from_source(c, tid, sid)] if current else []
+        replaced = [r['text'] for r in c.execute("SELECT cl.text FROM library.claim cl WHERE cl.topic_id=%s AND cl.status='active' AND EXISTS (SELECT 1 FROM library.claim r "
+                                                 "WHERE r.replaces=cl.id AND r.status='pending' AND r.topic_id=%s)", (tid, tid)).fetchall()]
+    keep += [{'n': p['n'], 'text': p['text'], 'quote': p['quote']} for p in pending]
+    cand = {**row, 'claims': [{'text': p['text'], 'kind': p['kind'], 'quote': p['quote']} for p in pending], 'aliases': [], 'links': []}
+    existing = current_markdown(tid)
+    markdown, lost, bad = write_checked(cid, sid, cand, wiki_md, existing, keep, strict=True, old_claims=old_claims or None, replaced=replaced or None)
+    if not lost and not bad:
+        return 'rewritten', _publish(cid, k, user, pending, set(), markdown, f"Held change (version {k['version']}) written again at {user}'s request" +
+                                     (f", on top of version {current}" if current else ''), 'rewritten')
+    text = ' '.join(x for x in (missing_text(lost) if lost else '', unsupported_text(bad) if bad else '') if x)
+    ver = store_version(cid, tid, markdown, f"Held change (version {k['version']}) written again at {user}'s request", 'held')
+    with conn() as c:
+        if c.execute('SELECT status FROM library.topic_conflict WHERE id=%s FOR UPDATE', (conflict_id,)).fetchone()['status'] != 'open':
+            c.execute("UPDATE library.topic_version SET status='rejected' WHERE topic_id=%s AND version=%s", (tid, ver))
+            raise LookupError('no such open conflict')                                 # decided by someone else while the page was written
+        c.execute("UPDATE library.topic_version SET status='rejected' WHERE topic_id=%s AND version=%s", (tid, k['version']))
+        c.execute('UPDATE library.topic_conflict SET version=%s, base_version=%s, kind=%s, description=%s WHERE id=%s',
+                  (ver, current, 'missing_facts' if lost else 'unsupported_numbers', text[:1000], conflict_id))
+    return 'held', ver
+
+
+def rewrite_job(cid, conflict_id):
+    """The latest background rewrite of this held change, if any: {'status', 'error', 'progress', 'created_by'}."""
+    with conn() as c:
+        return c.execute("SELECT status, error, progress, created_by FROM library.job WHERE kind='topic.rewrite' AND collection_id=%s AND payload->>'conflict_id'=%s ORDER BY id DESC LIMIT 1",
+                         (cid, str(conflict_id))).fetchone()
+
+
+def queue_rewrite(cid, conflict_id, user):
+    """Write a held page again in the background. -> False when this change is already being written or approved."""
+    with conn() as c:
+        if c.execute("SELECT 1 FROM library.job WHERE kind IN ('topic.approve','topic.rewrite') AND collection_id=%s AND payload->>'conflict_id'=%s AND status IN ('queued','running')",
+                     (cid, str(conflict_id))).fetchone():
+            return False
+        c.execute("INSERT INTO library.job (kind,collection_id,payload,created_by,max_attempts) VALUES ('topic.rewrite',%s,%s,%s,1)", (cid, J({'conflict_id': conflict_id}), user))
+    return True
 
 
 def reject(cid, conflict_id, user):

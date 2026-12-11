@@ -415,6 +415,14 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- a held change the checks stopped can be written again: when the new page passes, it is published and the change closes as 'rewritten'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='topic_conflict_status_check' AND pg_get_constraintdef(oid) LIKE '%rewritten%') THEN
+    ALTER TABLE library.topic_conflict DROP CONSTRAINT IF EXISTS topic_conflict_status_check;
+    ALTER TABLE library.topic_conflict ADD CONSTRAINT topic_conflict_status_check CHECK (status IN ('open', 'approved', 'rejected', 'redirected', 'rewritten'));
+  END IF;
+END $$;
+
 -- word search: each collection's language, and BM25 statistics per collection and layer (library/words.py)
 ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS language text;              -- a text search configuration (english, italian, simple...); empty: the installation's default
 ALTER TABLE library.collection ADD COLUMN IF NOT EXISTS indexed_language text;      -- the language its passages' word index is written in
