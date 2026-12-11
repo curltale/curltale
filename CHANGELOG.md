@@ -2,6 +2,23 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [0.5.4] - 2026-12-11
+
+A held topic change can be written again, approving a change no longer drops facts other documents state, and nothing sent to the embedding model is longer than it reads.
+
+### Added
+- **Write again, for a change the checks held.** A topic change held because it leaves out verified facts (*Leaves out verified facts*) or states numbers no document contains (*States numbers its documents do not*) has a **Write again** button in Review. The AI model writes the page from the change's document, on top of the page readers see now, whatever documents built it, with every fact another document supports named as one it must state. A page that passes both checks is published and the change closes as `rewritten`; one that still fails replaces the held version and stays in Review with what it still lacks, to approve, reject or write again. It runs in the background (job `topic.rewrite`) and needs an AI model for the collection. API: `POST /api/library/collections/{ref}/conflicts/{kid}/rewrite`; the conflict shows its progress as `rewrite` and the inbox marks it `rewriting`. A contradiction or a probable duplicate stays a person's decision.
+
+### Fixed
+- **Approving a held change keeps the facts other documents state.** Publishing a held update withdrew every fact its document had a quote on, including the facts it states again and facts other documents also support, so a topic built from several documents could lose them. Now only what that document alone stated before, and no longer states, is withdrawn; a fact another document supports stays and only loses this document's earlier quote.
+- **Every text sent to the embedding model fits it.** Passages already did; a topic's identity could be far longer, which a model cut silently and some remote ones refused (BGE through an API). Every text is now cut to `EMBEDDING_MAX_TOKENS`, at a word, the way passages are counted.
+
+### Changed
+- **A topic's identity is its title, aliases and summary.** The vector that finds which topic a new document is about, and which existing topic a new one duplicates, was built from the page's claims too, up to 3,000 words, of which the model read only the start. The claims are found through the topic's passages, as before.
+
+### Upgrade
+- The first start makes every topic's identity vector again, once, in the background. Nothing else to do: the database gains the conflict status `rewritten` by itself.
+
 ## [0.5.3] - 2026-12-11
 
 Agents get more of the answer to a question in several parts, and start answering one round sooner.
