@@ -242,7 +242,7 @@ def run(a):
            'commit': commit(), 'k': a.k, 'metrics': m, 'results': out}
     RUNS.mkdir(parents=True, exist_ok=True)
     stem = run_name(cases_path)
-    prev = sorted(f for f in RUNS.glob(f'{stem}-*.json') if '-plainrag-' not in f.name)
+    prev = own_runs(stem)
     path = RUNS / f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     path.write_text(json.dumps(rec, indent=1))
     report(rec, json.loads(prev[-1].read_text()) if prev else None, a.verbose)
@@ -393,9 +393,14 @@ def run_name(f):
     return f.parent.name if f.stem == 'cases' else f.stem
 
 
+def own_runs(stem):
+    """docseval's saved runs of a case file, oldest first: <stem>-<date>-<time>.json, not the plain-RAG baseline's or the agent answers' files."""
+    return sorted(f for f in RUNS.glob(f'{stem}-*.json') if re.fullmatch(re.escape(stem) + r'-\d{8}-\d{6}\.json', f.name))
+
+
 def latest(f):
     stem = run_name(f)
-    runs = sorted(f for f in RUNS.glob(f'{stem}-*.json') if '-plainrag-' not in f.name)       # the plain-RAG baseline's runs are not docseval runs
+    runs = own_runs(stem)
     if not runs:
         raise SystemExit(f'no run of {f} yet')
     return json.loads(runs[-1].read_text())
