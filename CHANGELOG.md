@@ -2,6 +2,24 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [0.5.3] - 2026-12-11
+
+Agents get more of the answer to a question in several parts, and start answering one round sooner.
+
+### Changed
+- **`library_context` returns every best passage of a question, within its topic page.** The reranker now reads a pool of passages (*Passages the reranker reads per question*, `LIBRARY_RERANK_POOL`) and the best of them (*Best passages given to the agent*, `LIBRARY_RERANK_TOP`) reach the agent grouped under their topic: each topic carries `passages`, a list of `{section, text, relevance}` in page order, each with the text just before and after it; passages next to each other are joined. One topic may bring several passages, so a question whose parts are on one page gets them all, and a question whose parts are on several pages gets each page. Passages that score far below the best one (under a quarter of it, or under the floor) are left out. The other matching topics still come as cards (summary and outline), up to `top_n`. `matched_section` and `passage` are replaced by `passages`. Both settings are on Settings > AI; `0` (the default) is automatic: 30 passages read and 10 given with the built-in reranker, 100 and 10 with an external one.
+- **The server instructions state each caller's access.** An agent no longer needs a `get_access` round before its first answer: the instructions sent when it connects state its credential's information classes, whether it may query data and the collections it may read. The sections a credential cannot use (data questions, documents) are left out, and `plan_query` and `query_data` are not listed to a token without data. `get_access` stays, for the detail and for clients that do not read server instructions.
+- **`plan_query` keeps the company's meaning of the grain.** When a definition applies to the entity being counted or listed ("open complaint" when counting complaints), the SQL skeleton puts it in its `WHERE`, and `definitions_applied` lists every definition used, so the agent keeps them in its statement.
+- **A new embedding model is detected at any size.** The app records which model and passage prefix made its vectors; when either changes, every vector is made again in the background, as it already was for a change of vector size. Before, another model of the same size kept the old vectors, which do not compare with new ones.
+
+### Added
+- **`EMBEDDING_PASSAGE_PREFIX`**, the text put before every stored text (passages, pages, claims) when it is embedded, for models that expect one: E5 models (`intfloat/e5-large-v2`) want `passage: ` here and `query: ` as `EMBEDDING_QUERY_PREFIX`. Empty by default.
+- **Benchmark tools against what teams build themselves.** `devtools/ragbaseline.py` answers the docseval questions with plain retrieval (the raw documents cut into passages, the same embedding model and reranker, the best 5 passages). `devtools/docanswer.py` has the same AI model answer the same document questions twice, through Curltale and through plain retrieval, graded without an AI judge. `devtools/dataeval.py` does the same for data questions, against the database schema in the prompt and a read-only SQL tool; the fictional company in `evals/` now has a database and data questions with hand-written SQL.
+
+### Upgrade
+- The first start records the embedding model in use. To change model, upgrade first, then change it: the next start makes the vectors again.
+- Nothing else to do. Agents that read `passage` or `matched_section` from `library_context` read `passages` instead. Replies carry more passages, so they are somewhat longer and, with the built-in reranker, take about a second longer; *Best passages given to the agent* set to 5 keeps them as short as before.
+
 ## [0.5.2] - 2026-12-10
 
 ### Fixed
@@ -33,9 +51,6 @@ Answers from documents are found more reliably, say honestly when the documents 
 - **A disagreement needs two statements that cannot both be true.** Different cases (another plan, another country) and values for different dates are kept side by side, not held. A contradiction is held only when the documents' dates and words do not settle it.
 - **Writers write in the language of the document.**
 - The fact check of topic pages compares numbers as values and words by their stem in the collection's language.
-
-### Results
-Measured on two evaluation corpora (the project's documentation and a fictional company), about 255 answerable and 300 unrelated questions. With the built-in reranker: the right topic in the first five for 97% of answerable questions and first for 84%, none refused, about 9% of unrelated questions still marked answerable (with low confidence). With Cohere rerank-5-fast: 98%, 93%, none refused, 0.3%. The number check caught every planted invented number (39 of 39, in English and Italian) with no false alarm on 75 unchanged source pages.
 
 ### Upgrade
 - The first start cuts every collection's passages again and fills their embeddings in the background (about 1.7 passages a second on a small server; 6,500 take about an hour). Word search works at once; search by meaning finds less until it finishes.
