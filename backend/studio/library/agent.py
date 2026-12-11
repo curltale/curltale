@@ -485,9 +485,9 @@ def library_context(query: Annotated[str, Field(description="The user's question
         for p in chosen:
             mine.setdefault(p['topic_id'], []).append(p)
         by_id = {h['topic_id']: h for h in hits}
-        cut = max(floor or 0, (rel or 0) * MATCH_SHARE)
         shown = [by_id[t] for t in mine if t in by_id]                                       # topics in the order of their best passage
-        shown += [h for h in hits[:k] if h['topic_id'] not in mine and (h.get('relevance') is None or h['relevance'] >= cut)][:max(0, k - len(shown))]
+        shown += [h for h in hits[:k] if h['topic_id'] not in mine][:max(0, k - len(shown))]  # then the other best topics as cards, up to top_n: the
+                                                                                              # agent sees which pages exist (a cut here hid the right page)
         out, legend = [], {'by_id': {}, 'list': []}
         hist = _history(col, [h['topic_id'] for h in shown], include_history)
         for h in shown:

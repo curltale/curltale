@@ -261,6 +261,7 @@ def test_the_reranker_orders_topics_and_its_score_decides_answerable(client, lib
         monkeypatch.setattr(rerank, 'scores', lambda query, docs: [0.9 if 'Premium' in d else 0.2 for d in docs])
         far = mcp_call(client, library['toks']['a'], 'library_context', {'query': q})['results'][0]['topics']
         assert 'passages' in far[0] and not any('passages' in t for t in far[1:])                     # under a quarter of the best: noise, no passage
+        assert len(far) == 2 and far[1]['topic'] != 'premium-plan' and far[1].get('summary') is not None   # still listed as a card: the agent sees the page exists
         settings.put('LIBRARY_RERANK_TOP', 1, 't')
         monkeypatch.setattr(rerank, 'scores', fake)
         one = mcp_call(client, library['toks']['a'], 'library_context', {'query': q})['results'][0]['topics']
