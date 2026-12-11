@@ -185,7 +185,7 @@ def _section(md, heading):
 
 def _topic_hits(col, query, k, passages=None, limit=None):
     """The topics of a collection that answer a question, best first: the topic page chunks found by meaning and words (the matching unit), plus topics
-    whose identity (title, aliases, summary, claims) matches. A reranker then scores the best passages (not one per topic: the passage that answers
+    whose identity (title, aliases, summary) matches. A reranker then scores the best passages (not one per topic: the passage that answers
     may not be a topic's first match) and each topic takes its best passage's score as `relevance` (0-1), which decides `answerable`.
     `passages`, when given, receives every passage the reranker scored with its score; without a reranker (or when it fails), the passages in
     search order. -> [{topic_id, slug, title, topic_type, summary, score, idx, text, section, sim, relevance}]"""

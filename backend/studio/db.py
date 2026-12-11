@@ -35,6 +35,9 @@ def init_schema():
         if vectors.ensure_dimension(c):                                  # an existing database made for another size: empty the vectors, the backfill refills them
             print(f'embedding dimension changed to {config.EMBEDDING_DIM}: vectors will be recomputed in the background', flush=True)
         from . import embeddings
+        from .library import index as library_index
+        if vectors.ensure_topic_identity(c, library_index.IDENTITY):     # topics' identity made another way: their vectors are made again
+            print('topic identities changed: their vectors will be recomputed in the background', flush=True)
         if vectors.ensure_embedder(c, embeddings.fingerprint()):          # another model or passage prefix at the same size: its vectors do not compare
             print(f'embedding model or passage prefix changed ({embeddings.fingerprint()}): vectors will be recomputed in the background', flush=True)
 

@@ -133,3 +133,28 @@ def test_stored_text_gets_the_passage_prefix_and_questions_the_query_prefix(monk
     embeddings.embed_query('a question')
     assert seen == ['passage: a page', 'query: a question']
     assert embeddings.fingerprint().endswith('|passage: ')
+
+
+def test_nothing_sent_to_the_embedding_model_is_longer_than_it_reads(monkeypatch):
+    from studio import embeddings
+    from studio.library.chunking import CHARS_PER_TOKEN
+    seen = []
+    monkeypatch.setattr(embeddings, '_embed', lambda texts, retries=3: seen.extend(texts) or [[0.0]] * len(texts))
+    limit = int(config.EMBEDDING_MAX_TOKENS * CHARS_PER_TOKEN)
+    embeddings.embed(['word ' * 5000, 'short'])
+    embeddings.embed_query('question ' * 5000)
+    assert all(len(t) <= limit for t in seen) and seen[1] == 'short' and seen[0].endswith('word')
+
+
+def test_a_topic_identity_is_its_name_and_summary_and_is_made_again_once_when_that_changes():
+    from studio import vectors
+    from studio.library import index
+    text = index.identity_text('Refund policy', ['Refund policy', 'Refunds', 'Money back'], 'When customers get their money back.')
+    assert text == 'Refund policy\n\nRefunds, Money back\n\nWhen customers get their money back.'
+    with db.conn() as c:
+        c.execute('SAVEPOINT s')
+        assert vectors.ensure_topic_identity(c, index.IDENTITY) is False           # recorded at start-up
+        assert vectors.ensure_topic_identity(c, index.IDENTITY + 1) is True
+        assert c.execute('SELECT count(*) AS n FROM library.topic WHERE embedding IS NOT NULL').fetchone()['n'] == 0
+        assert vectors.ensure_topic_identity(c, index.IDENTITY + 1) is False
+        c.execute('ROLLBACK TO SAVEPOINT s')

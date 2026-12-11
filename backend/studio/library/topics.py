@@ -634,14 +634,13 @@ def insert_claims(c, cid, tid, sid, wiki_version, claims, status='active'):
     return out
 
 
-def nearest(cid, title, aliases, summary, claims=()):
+def nearest(cid, title, aliases, summary):
     """The existing active topic most like a candidate (by meaning): (row, similarity) or (None, 0). The candidate is embedded the way topics are
-    (title, aliases, summary and claims), so the two vectors are comparable."""
+    (index.identity_text), so the two vectors are comparable."""
     if not embeddings.available():
         return None, 0
     try:
-        text = ' '.join((f"{title}\n\n{', '.join(aliases)}\n\n{summary}\n\n" + '\n'.join(c['text'] for c in claims)).split()[:3000])
-        q = embeddings.vec_literal(embeddings.embed([text])[0])
+        q = embeddings.vec_literal(embeddings.embed([index.identity_text(title, aliases, summary)])[0])
     except RuntimeError:
         return None, 0
     cast = vectors.spec(config.EMBEDDING_DIM)['cast']
@@ -730,7 +729,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
             if unsettled:
                 suspect, suspect_n = {'text': ' / '.join(u['text'] for u in unsettled), 'reason': 'this source states it differently, and the documents carry the same date'}, unsettled[0]['n']
         else:
-            dup, sim = nearest(cid, t['title'], t['aliases'], t['summary'], t['claims'])
+            dup, sim = nearest(cid, t['title'], t['aliases'], t['summary'])
             if dup and sim >= threshold:
                 conflict = {'kind': 'duplicate_topic', 'n': None, 'dup': dup['id'], 'text': f"New topic \"{t['title']}\" is {sim:.0%} similar to existing topic \"{dup['title']}\" — likely the same subject."}
         held = conflict is not None
@@ -1099,7 +1098,7 @@ def queue(cid, sid, user=None):
 
 
 def embed_missing(cid=None, limit=500):
-    """Compute the vectors that are missing (new ones, or after the embedding size changed): active claims, topic identities (with their claims),
+    """Compute the vectors that are missing (new ones, or after the embedding size changed): active claims, topic identities,
     then wiki chunks, topic chunks and links. Returns how many."""
     if not embeddings.available():
         return 0

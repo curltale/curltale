@@ -60,6 +60,16 @@ def ensure_embedder(c, fingerprint):
     return have is not None
 
 
+def ensure_topic_identity(c, version):
+    """Topic identity vectors made by another identity_text (index.IDENTITY) are emptied once, for the backfill to make again. Returns True if so."""
+    row = c.execute("SELECT value FROM app_setting WHERE key='topic_identity'").fetchone()
+    if row and row['value'] == version:
+        return False
+    c.execute('UPDATE library.topic SET embedding=NULL WHERE embedding IS NOT NULL')
+    c.execute("INSERT INTO app_setting (key, value) VALUES ('topic_identity', %s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (Json(version),))
+    return True
+
+
 def ensure_library_chunks(c, dim=None):
     """The Library's passages table, with a vector column of the configured size and an HNSW index where pgvector allows one.
     A table made for another size is converted: its vectors are emptied (the ingestion backfill recomputes them) and the index rebuilt."""

@@ -26,6 +26,14 @@ def _embed_local(texts):
     return vecs
 
 
+def fit(text):
+    """A text cut to what the embedding model reads (EMBEDDING_MAX_TOKENS, counted as the passage cutter counts): nothing sent is longer than the
+    model's input, so no model cuts it silently (a local one) or refuses it (some remote ones). Passages already fit; this guards everything else."""
+    from .library.chunking import CHARS_PER_TOKEN
+    limit = int(config.EMBEDDING_MAX_TOKENS * CHARS_PER_TOKEN)
+    return text if len(text) <= limit else text[:limit].rsplit(' ', 1)[0]
+
+
 def fingerprint():
     """What makes stored vectors comparable: the model and the prefix put before stored text. A different one means every vector is made again."""
     return f'{config.EMBEDDING_MODEL}|{config.EMBEDDING_PASSAGE_PREFIX}'
@@ -34,7 +42,7 @@ def fingerprint():
 def embed(texts, retries=3):
     """Stored texts (passages, pages, claims) -> list of vectors, each with the passage prefix the model expects. Raises RuntimeError without an API key."""
     p = config.EMBEDDING_PASSAGE_PREFIX
-    return _embed([p + t for t in texts] if p else list(texts), retries)
+    return _embed([fit(p + t) for t in texts], retries)
 
 
 def _embed(texts, retries=3):
@@ -62,7 +70,7 @@ def _embed(texts, retries=3):
 
 def embed_query(q):
     """One search question -> vector (with the model's query instruction, if it has one)."""
-    return _embed([config.EMBEDDING_QUERY_PREFIX + q])[0]
+    return _embed([fit(config.EMBEDDING_QUERY_PREFIX + q)])[0]
 
 
 def vec_literal(v):

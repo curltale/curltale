@@ -3,7 +3,7 @@
     library.source_chunk   the original text of a source            (written by pipeline.ingest)
     library.wiki_chunk     every version of every source wiki        index_wiki
     library.topic_chunk    every version of every topic page         index_topic
-    library.topic.embedding   a topic's identity: title, aliases, summary and its active claims   embed_topic
+    library.topic.embedding   a topic's identity: title, aliases and summary (identity_text)       embed_topic
     library.claim.embedding   each claim                              (topics.embed_missing)
     library.topic_link.embedding   each typed relationship with its context   embed_link
 
@@ -110,16 +110,23 @@ def index_topic(cid, tid, version, markdown):
     return _store_chunks('library.topic_chunk', 'topic_id', cid, tid, version, markdown)
 
 
+IDENTITY = 2                                  # how identity_text is made: raise it when it changes, and every topic's identity vector is made again
+
+
+def identity_text(title, aliases, summary):
+    """What a topic is about, for its identity vector: its title, other names and summary. What it says is searched in its passages; the identity
+    answers "is this the same subject?" (the topics a new document updates, the duplicate check) and "is a topic named like the question?"."""
+    return f"{title}\n\n{', '.join(a for a in aliases if a != title)}\n\n{summary or ''}".strip()
+
+
 def embed_topic(cid, tid):
-    """A topic's identity vector, from its title, aliases, summary and active claims, rebuilt after every write so that search hits on what the topic knows, not only on its name."""
+    """A topic's identity vector (identity_text), rebuilt after every write."""
     with conn() as c:
         t = c.execute('SELECT title, summary FROM library.topic WHERE id=%s AND collection_id=%s', (tid, cid)).fetchone()
         if not t:
             return
         aliases = [r['alias'] for r in c.execute('SELECT alias FROM library.topic_alias WHERE topic_id=%s ORDER BY alias', (tid,)).fetchall()]
-        claims = [r['text'] for r in c.execute("SELECT text FROM library.claim WHERE topic_id=%s AND status='active' ORDER BY n", (tid,)).fetchall()]
-    text = f"{t['title']}\n\n{', '.join(a for a in aliases if a != t['title'])}\n\n{t['summary']}\n\n" + '\n'.join(claims)
-    text = ' '.join(text.split()[:3000])                                                       # about 3,000 words
+    text = identity_text(t['title'], aliases, t['summary'])
     if not embeddings.available():
         return
     try:
