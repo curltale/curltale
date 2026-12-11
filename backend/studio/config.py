@@ -36,6 +36,8 @@ EMBEDDING_DIM = int(env('EMBEDDING_DIM', '768'))
 EMBEDDING_MAX_TOKENS = int(env('EMBEDDING_MAX_TOKENS', '300'))     # the Library's passage size: passages are 3/4 of it (chunking.py); at most the model's limit (512 for bge-base)
 # BGE models retrieve better when the question (not the stored text) carries this instruction; empty for models that do not need it
 EMBEDDING_QUERY_PREFIX = env('EMBEDDING_QUERY_PREFIX', 'Represent this sentence for searching relevant passages: ')
+# put before every stored text (passages, pages, claims) when embedding it, for models that expect one (E5: 'passage: ', with 'query: ' as the query prefix)
+EMBEDDING_PASSAGE_PREFIX = env('EMBEDDING_PASSAGE_PREFIX', '')
 DATA_DIR = env('DATA_DIR', '/app/data')                        # the mounted data folder (backups, file databases, Library files)
 SERVICE_ROLE = env('SERVICE_ROLE', 'all')                    # all: web + job workers in one process; api: web only; worker: python -m studio.worker
 MODEL_CACHE = env('MODEL_CACHE', '/app/models')

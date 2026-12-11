@@ -26,8 +26,18 @@ def _embed_local(texts):
     return vecs
 
 
+def fingerprint():
+    """What makes stored vectors comparable: the model and the prefix put before stored text. A different one means every vector is made again."""
+    return f'{config.EMBEDDING_MODEL}|{config.EMBEDDING_PASSAGE_PREFIX}'
+
+
 def embed(texts, retries=3):
-    """texts -> list of vectors. Raises RuntimeError without an API key."""
+    """Stored texts (passages, pages, claims) -> list of vectors, each with the passage prefix the model expects. Raises RuntimeError without an API key."""
+    p = config.EMBEDDING_PASSAGE_PREFIX
+    return _embed([p + t for t in texts] if p else list(texts), retries)
+
+
+def _embed(texts, retries=3):
     if config.EMBEDDING_PROVIDER == 'local':
         return _embed_local(texts)
     if not available():
@@ -52,7 +62,7 @@ def embed(texts, retries=3):
 
 def embed_query(q):
     """One search question -> vector (with the model's query instruction, if it has one)."""
-    return embed([config.EMBEDDING_QUERY_PREFIX + q])[0]
+    return _embed([config.EMBEDDING_QUERY_PREFIX + q])[0]
 
 
 def vec_literal(v):

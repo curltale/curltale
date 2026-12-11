@@ -105,3 +105,31 @@ def test_a_database_made_for_another_dimension_is_converted_and_its_vectors_empt
         assert c.execute('SELECT count(*) AS n FROM embedding_cache').fetchone()['n'] == 0
         c.execute('ROLLBACK TO SAVEPOINT s')                        # leave the test database as it was
         assert vectors.column_dim(c, 'chunk') == config.EMBEDDING_DIM
+
+
+def test_another_embedding_model_or_passage_prefix_empties_every_vector():
+    from studio import vectors, embeddings
+    with db.conn() as c:
+        c.execute('SAVEPOINT s')
+        now = embeddings.fingerprint()
+        assert vectors.ensure_embedder(c, now) is False                 # recorded at start-up: nothing to do
+        dim = config.EMBEDDING_DIM
+        c.execute(f"INSERT INTO embedding_cache (content_hash, model, embedding) VALUES ('h', 'm', '[{','.join(['0.1'] * dim)}]')")
+        assert vectors.ensure_embedder(c, now + 'passage: ') is True      # same size, another prefix: vectors do not compare
+        assert c.execute('SELECT count(*) AS n FROM embedding_cache').fetchone()['n'] == 0
+        for t in vectors.VECTOR_TABLES:
+            assert c.execute(f'SELECT count(*) AS n FROM {t} WHERE embedding IS NOT NULL').fetchone()['n'] == 0
+        assert c.execute("SELECT value FROM app_setting WHERE key='embedder'").fetchone()['value'] == now + 'passage: '
+        c.execute('ROLLBACK TO SAVEPOINT s')
+
+
+def test_stored_text_gets_the_passage_prefix_and_questions_the_query_prefix(monkeypatch):
+    from studio import embeddings
+    seen = []
+    monkeypatch.setattr(embeddings, '_embed', lambda texts, retries=3: seen.extend(texts) or [[0.0]] * len(texts))
+    monkeypatch.setattr(config, 'EMBEDDING_PASSAGE_PREFIX', 'passage: ')
+    monkeypatch.setattr(config, 'EMBEDDING_QUERY_PREFIX', 'query: ')
+    embeddings.embed(['a page'])
+    embeddings.embed_query('a question')
+    assert seen == ['passage: a page', 'query: a question']
+    assert embeddings.fingerprint().endswith('|passage: ')

@@ -34,6 +34,9 @@ def init_schema():
             print('library passages converted to the new embedding size: vectors will be recomputed', flush=True)
         if vectors.ensure_dimension(c):                                  # an existing database made for another size: empty the vectors, the backfill refills them
             print(f'embedding dimension changed to {config.EMBEDDING_DIM}: vectors will be recomputed in the background', flush=True)
+        from . import embeddings
+        if vectors.ensure_embedder(c, embeddings.fingerprint()):          # another model or passage prefix at the same size: its vectors do not compare
+            print(f'embedding model or passage prefix changed ({embeddings.fingerprint()}): vectors will be recomputed in the background', flush=True)
 
 
 def J(v):

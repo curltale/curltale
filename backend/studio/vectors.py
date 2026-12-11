@@ -1,6 +1,7 @@
 """Vector columns for any embedding dimension. pgvector can index `vector` up to 2000 dimensions and `halfvec` (half precision) up to 4000;
 beyond that a search scans the rows (exact, slower on big tables). The Library builds its tables from `spec`, so the embedding model can be
 chosen freely."""
+from psycopg.types.json import Json
 from . import config
 
 HNSW_VECTOR_MAX, HNSW_HALFVEC_MAX = 2000, 4000
@@ -39,6 +40,24 @@ def ensure_dimension(c, dim=None):
         c.execute(f'ALTER TABLE embedding_cache ALTER COLUMN embedding TYPE vector({dim}) USING NULL')
         changed = True
     return changed
+
+
+VECTOR_TABLES = ('chunk', 'library.claim', 'library.source_chunk', 'library.topic', 'library.topic_chunk', 'library.topic_link', 'library.wiki_chunk')
+
+
+def ensure_embedder(c, fingerprint):
+    """Vectors made by another embedding model, or with another passage prefix, cannot be compared with new ones, even at the same size: when the
+    embedder recorded at the last start differs, every vector is emptied (the backfill makes them again) and the cache dropped. Returns True if so."""
+    row = c.execute("SELECT value FROM app_setting WHERE key='embedder'").fetchone()
+    have = row['value'] if row else None
+    if have == fingerprint:
+        return False
+    if have is not None:
+        for t in VECTOR_TABLES:
+            c.execute(f'UPDATE {t} SET embedding=NULL WHERE embedding IS NOT NULL')
+        c.execute('TRUNCATE embedding_cache')
+    c.execute("INSERT INTO app_setting (key, value) VALUES ('embedder', %s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (Json(fingerprint),))
+    return have is not None
 
 
 def ensure_library_chunks(c, dim=None):
