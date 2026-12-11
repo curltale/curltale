@@ -60,6 +60,16 @@ Rules:
   that states one no document contains is held for a person. An example uses
   the documents' own figures: do not invent figures for it ("if the bill is
   300 EUR") and do not compute new ones (totals, differences, conversions).
+- Exact content stays exact. Some content means what it says only in its
+  exact form: code, commands, configuration, API endpoints and parameters,
+  formulas and calculations, identifiers, procedures whose order matters
+  (installation steps, recipes, chemical or laboratory sequences, safety
+  procedures) and tables of values. When the page gives such content, copy it
+  exactly as the source wiki gives it, whole (a fenced code block, a numbered
+  list with every step in its order, a table with every row): never a
+  paraphrase, a summary, or a part presented as the whole. When it is too long
+  for the page, say what it is and what it is for, and cite the source wiki
+  that holds it in full.
 - Use source references like `` `[source: <source_id>]` `` (wrapped in backticks
   so they render as inline code); do not fabricate external URLs.
 - Keep the page useful for agents traversing knowledge: define the topic, list

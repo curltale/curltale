@@ -25,6 +25,7 @@ A claim is invalid if it:
 - implies causality, comparison, availability, timing, quality, popularity, endorsement, or guarantee not present in the source
 - relies on outside knowledge or assumptions
 - refers to the existence or structure of a page, upload, source, interface, tool, or retrieval process
+- changes exact content in any way (see "Exact content" below)
 
 ---
 
@@ -53,10 +54,28 @@ A material fact includes:
 - process steps
 - relationships
 - nested details
+- exact content
 
 Flag a missing fact only when it is clearly present in the source and materially relevant to the topic or section.
 
-Do not fail the output for minor stylistic compression unless factual meaning is lost.
+Do not fail the output for minor stylistic compression unless factual meaning is lost. Exact content is never stylistic: any change to it counts.
+
+---
+
+## Exact content
+
+Some content means what it says only in its exact form: changing one character, one value or one step makes it wrong. Recognize it by that test, whatever the subject and however it looks. For example: code, commands, queries, configuration files and settings with their values; API endpoints, parameters, request and response examples, error codes and messages; formulas, calculations and the definitions of their terms; identifiers such as product codes, part numbers, file paths, version strings and regulation numbers; procedures whose order matters, such as installation steps, recipes, chemical or laboratory sequences and safety procedures; tables of values such as specifications, dosages, tolerances or rates.
+
+For such content, meaning-preserving rewording is not enough. Flag it with `ALTERED_EXACT_CONTENT` when the wiki output:
+
+- changes any character, value, unit, sign or symbol of it
+- paraphrases, summarizes or describes it instead of giving it
+- gives only part of it, or shortens it with "...", "etc." or similar
+- corrects, completes or harmonizes it, even where the source looks wrong
+- merges, splits, reorders or skips steps of an ordered procedure, or drops a step's quantity, unit, temperature, duration, condition or warning
+- drops rows or columns of a table of values, or turns it into ranges or a summary
+
+Flag exact content that is missing altogether as `MISSING_FACT`. Retrieve the source text and compare exactly; put the exact source text in `suggested_fix`.
 
 ---
 
@@ -118,7 +137,7 @@ Return only valid JSON in this exact shape:
   "unsupported_spans": [
     {
       "wiki_text": "unsupported, incomplete, ambiguous, or problematic text from the wiki",
-      "issue_type": "UNSUPPORTED" | "TOO_BROAD" | "TOO_SPECIFIC" | "MISSING_QUALIFIER" | "MISSING_FACT" | "AMBIGUOUS_ENTITY" | "UNCLEAR_RELATIONSHIP" | "NUMERIC_MISMATCH" | "CONDITION_LOSS" | "SOURCE_REFERENCE" | "OTHER",
+      "issue_type": "UNSUPPORTED" | "TOO_BROAD" | "TOO_SPECIFIC" | "MISSING_QUALIFIER" | "MISSING_FACT" | "AMBIGUOUS_ENTITY" | "UNCLEAR_RELATIONSHIP" | "NUMERIC_MISMATCH" | "CONDITION_LOSS" | "ALTERED_EXACT_CONTENT" | "SOURCE_REFERENCE" | "OTHER",
       "reason": "why it is unsupported, incomplete, too strong, too broad, ambiguous, or otherwise invalid",
       "evidence_chunks": [
         {

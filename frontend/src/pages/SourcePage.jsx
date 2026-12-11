@@ -8,7 +8,7 @@ import { UsagePill } from './CollectionsPage.jsx'
 export const WIKI = { approved: ['Page approved', 'ok'], needs_review: ['Needs review', 'warn'], skipped: ['No page (AI off)', ''], failed: ['Page failed', 'bad'], none: ['No page yet', ''] }
 const VERDICT = { PASS: ['Passed', 'ok'], FAIL: ['Problems found', 'warn'], ERROR: ['Checker gave no result', 'bad'] }
 const ISSUE = { UNSUPPORTED: 'not in the document', TOO_BROAD: 'broader than the document', TOO_SPECIFIC: 'more specific than the document', MISSING_QUALIFIER: 'a qualifier is missing', MISSING_FACT: 'a fact is missing',
-  AMBIGUOUS_ENTITY: 'unclear which entity', UNCLEAR_RELATIONSHIP: 'unclear relationship', NUMERIC_MISMATCH: 'number differs', CONDITION_LOSS: 'a condition was lost', SOURCE_REFERENCE: 'refers to the document', OTHER: 'other' }
+  AMBIGUOUS_ENTITY: 'unclear which entity', UNCLEAR_RELATIONSHIP: 'unclear relationship', NUMERIC_MISMATCH: 'number differs', CONDITION_LOSS: 'a condition was lost', ALTERED_EXACT_CONTENT: 'exact text was changed', SOURCE_REFERENCE: 'refers to the document', OTHER: 'other' }
 
 const BY = { ai: ['Described by AI', 'accent'], caption: ['Caption only', ''], alt: ['Alt text only', ''], data: ['Values from the file', 'ok'] }
 

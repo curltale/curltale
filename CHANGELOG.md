@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [Unreleased]
+
+### Changed
+- **Exact content stays exact.** Content that means what it says only in its exact form is now kept as the document gives it, whatever the subject: code, commands, configuration, API endpoints and examples, formulas and calculations, identifiers, procedures whose order matters (installation steps, recipes, laboratory or chemical sequences, safety procedures) and tables of values. The source page copies it whole (a code block, every step in its order, every row of a table) instead of paraphrasing, shortening, reformatting or correcting it, also for text read from a scan. The checker treats a change to such content as a problem of its own (*exact text was changed*), corrections copy it from the document, and topic pages copy it whole or point to the source page that holds it.
+
 ## [0.5.4] - 2026-12-11
 
 A held topic change can be written again, approving a change no longer drops facts other documents state, and nothing sent to the embedding model is longer than it reads.

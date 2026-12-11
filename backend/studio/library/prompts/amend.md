@@ -43,6 +43,7 @@ When correcting a flagged span:
 - Do not remove nested details unless they are unsupported.
 - If only part of a sentence is unsupported, revise only that part where possible.
 - If a condition or qualifier was missing, add the qualifier rather than deleting the whole claim when evidence supports it.
+- For exact content (code, commands, configuration, formulas, identifiers, ordered procedures, tables of values): copy it exactly from the source evidence, whole, every character, value and step in its order, in a fenced code block, numbered list or table as fits. Never fix such a finding by paraphrasing, shortening or describing the content, and never correct it where the source looks wrong. Retrieve the source text when the finding does not include all of it.
 
 ---
 

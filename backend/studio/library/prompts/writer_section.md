@@ -86,6 +86,29 @@ Prefer explicit phrasing of relationships between entities.
 
 ---
 
+## Exact content
+
+Some content means what it says only in its exact form: changing one character, one value or one step makes it wrong. Whatever the document is about, recognize such content by that test, not by how it looks. For example:
+
+- code, commands, queries, configuration files, and settings with their values
+- API endpoints, methods, parameters, fields, request and response examples, error codes and messages
+- formulas, calculations, equations, and the definitions of their terms
+- identifiers such as product codes, part numbers, file names and paths, version strings, model numbers, and regulation or article numbers
+- procedures whose order matters, such as installation or operating steps, recipes, chemical or laboratory sequences, and safety or maintenance procedures
+- tables of values, such as specifications, dosages, tolerances, rates, or settings
+
+Rules:
+
+- Reproduce such content exactly as the source gives it: every character, value, unit, sign, and symbol. Put code, commands, configuration, and similar text in fenced code blocks, whole.
+- Never paraphrase, summarize, shorten ("...", "etc.", "and so on"), or reformat such content, and never describe it instead of giving it. A sentence saying what a file, command, or formula is for may accompany it, but never replaces it.
+- Do not correct, complete, or harmonize such content, even when it looks wrong or unfinished. The source's version is the evidence.
+- Keep every step of an ordered procedure, in its order, as a numbered list, each step with its own quantities, units, temperatures, durations, conditions, and warnings. Do not merge, split, reorder, or skip steps.
+- Keep every row and column of a table of values that carries data. Do not turn a table into ranges or a summary.
+- Treat text that was read from an image or a scan the same way: give what was read, without guessing what it should have said and without remarking that it was read from a scan.
+- This section takes precedence over the writing-style rules: a page that keeps exact content exact is better than one that reads more smoothly.
+
+---
+
 ## Dense factual sections
 
 When presenting multiple items of the same type, such as features, add-ons, conditions, fees, plans, requirements, categories, steps, or limits:
@@ -187,6 +210,7 @@ Include every:
 - relationship
 - supported claim
 - nested detail
+- exact content: code, commands, configuration, formulas, identifiers, ordered procedures, tables of values
 
 Treat omissions as seriously as hallucinations.
 
@@ -204,6 +228,7 @@ Confirm that:
 - no references to being part of a larger article remain
 - no marketing or exaggerated language remains unless explicitly present in the source
 - minor but supported details have not been dropped
+- exact content is reproduced character for character and whole, and ordered steps keep their order
 - entities, relationships, numbers, conditions, and rules remain clear for downstream topic wiki updates
 
 ---
