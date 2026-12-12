@@ -2,11 +2,16 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
-## [Unreleased]
+## [0.5.5] - 2026-12-12
+
+Code, configuration, formulas, ordered steps and tables of values stay exactly as the document gives them, and agents get one clear name for each part of the server.
 
 ### Changed
 - **Exact content stays exact.** Content that means what it says only in its exact form is now kept as the document gives it, whatever the subject: code, commands, configuration, API endpoints and examples, formulas and calculations, identifiers, procedures whose order matters (installation steps, recipes, laboratory or chemical sequences, safety procedures) and tables of values. The source page copies it whole (a code block, every step in its order, every row of a table) instead of paraphrasing, shortening, reformatting or correcting it, also for text read from a scan. The checker treats a change to such content as a problem of its own (*exact text was changed*), corrections copy it from the document, and topic pages copy it whole or point to the source page that holds it.
 - **Clearer names for agents and for the people approving their tools.** What agents read now uses one word for each part: *ontology* for the definitions of the data (never "the model", which an AI model can take for itself), *knowledge base* for the documents, and *verified document page* for the page written from each document. The instructions and `describe` also say that an entity is a kind of business record (Customer, Invoice), not one record, and that records are read with `plan_query` and `query_data`: an agent asked about one customer now goes to the data instead of searching the documents for it. Tool and prompt titles, which clients show when you approve a tool, now name the part each one reads: *Ontology: explain a business term*, *Data: run a read-only query*, *Knowledge base: get passages for a question*... Tool names do not change.
+
+### Upgrade
+- Nothing to do. Exact content is kept on pages written after the upgrade; existing source pages keep their text until their document is read again. Clients may show the MCP tools under their new titles; tool names do not change.
 
 ## [0.5.4] - 2026-12-11
 
