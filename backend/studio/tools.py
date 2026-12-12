@@ -120,7 +120,7 @@ def search_ontology(query: Annotated[str, Field(description='What to look for, i
     return {'query': query, 'count': len(res), 'results': res,
             'note': 'Results marked pending_confirmation are not yet confirmed by the team: say so when you use them.',
             'next': ('describe the result you need for its full definition; for a data question call plan_query with the question and the entities.' if res else
-                     'Nothing in the model matches. Try describe with the exact word (it also looks in the company documents)' + _docs_hint(', or library_context if the question is about a policy, product or procedure') + '.')}
+                     'Nothing in the ontology matches. Try describe with the exact word (it also looks in the knowledge base)' + _docs_hint(', or library_context if the question is about a policy, product or procedure') + '.')}
 
 
 def get_entity(entity: Annotated[str, Field(description='Entity id (e.g. customer), name (e.g. "Customer") or a synonym (e.g. "client")')],
@@ -288,15 +288,17 @@ def _docs_hint(text):
         return ''
 
 
-def describe(name: Annotated[str | None, Field(description="What to look up: an entity (id, name or synonym), a field as 'entity.column', a calculated field code, a named filter (what 'open', 'active'... mean as a condition), a query example (by id or words), or a word the model or the documents know. Omit to list.")] = None,
+def describe(name: Annotated[str | None, Field(description="What to look up: an entity (id, name or synonym), a field as 'entity.column', a calculated field code, a named filter (what 'open', 'active'... mean as a condition), a query example (by id or words), or a word the ontology or the knowledge base defines. Omit to list.")] = None,
              kind: Annotated[Literal['auto', 'entity', 'field', 'calculated', 'filter', 'example'], Field(description="'auto' detects what the name is. With no name, kind lists: entity = overview of domains and entities, calculated, filter or example.")] = 'auto',
              include_attributes: Annotated[bool, Field(description='For an entity: false returns only the definition and links (about 2k tokens instead of up to 7k)')] = True) -> dict:
-    """Understand what a word means here, or look up anything the ontology defines, by name. Use it when a question turns on a business word (active,
+    """Each entity is a kind of business record (Customer, Invoice), not one record: `describe` gives its meaning, fields, allowed values and filters;
+    the records themselves are read with `plan_query` and `query_data`.
+    Understand what a word means here, or look up anything the ontology defines, by name. Use it when a question turns on a business word (active,
     unpaid, premium, a product or plan name, an abbreviation) whose exact meaning you are not sure of: never assume one. Returns an entity (definition,
     synonyms, what not to confuse it with, table, keys, links, named filters, checks, calculated fields, applicable query examples, fields with meaning
     and allowed values), a field ('entity.column'), a calculated field, a named filter (the exact condition a word stands for), a query example (with
-    SQL) or a term; a name the model does not know is looked up in the company documents you may read. The kind is detected; pass kind to force it.
-    With no name it lists (kind='entity': the overview of the whole model). Next: plan_query for data about it; library_context for what the documents say."""
+    SQL) or a term; a name the ontology does not define is looked up in the knowledge base you may read. The kind is detected; pass kind to force it.
+    With no name it lists (kind='entity': the overview of the whole ontology). Next: plan_query for data about it; library_context for what the documents say."""
     onto = _onto(_vid())
     k = (kind or 'auto').lower()
     k = 'calculated' if k in ('measure', 'kpi', 'metric') else k              # the words agents often use for a calculated value
@@ -329,7 +331,7 @@ def describe(name: Annotated[str | None, Field(description="What to look up: an 
         key = _find_entity(onto, name)
         if key:
             return {'resolved_as': 'entity', **get_entity(key, include_attributes),
-                    'next': 'For data about it call plan_query with the question and this entity' + _docs_hint('; for what the company documents say about it, library_context') + '.'}
+                    'next': 'For data about it call plan_query with the question and this entity' + _docs_hint('; for what the knowledge base says about it, library_context') + '.'}
         if k == 'entity':
             return {'error': f'unknown entity "{name}"', 'suggestions': search_ontology(name, ['entity'], 5)['results']}
     if k in ('auto', 'calculated'):
@@ -462,7 +464,7 @@ def query_data(sql: Annotated[str, Field(description='ONE read-only statement (S
     """Run ONE read-only SQL statement on the database that implements the ontology; one statement answers one question. Call plan_query first for anything beyond a trivial lookup: it gives
     the tables, columns, join keys and definitions, so a single statement with joins, CTEs, GROUP BY, window functions and ORDER BY/LIMIT can do all the
     work in the database. Tables are schema-qualified (describe gives each entity's table). Write the SQL in the dialect plan_query reports (sql_dialect). Returns a limited number of rows: when there are more, the result says how many in all (total_rows). You see only the columns your
-    credential is entitled to: list columns explicitly instead of SELECT *. Figures the model marks as not yet defined are indicative.
+    credential is entitled to: list columns explicitly instead of SELECT *. Figures the ontology marks as not yet defined are indicative.
     When a filter on a non-key text column selects records whose key the query then uses (for example a lookup by a descriptive value), the result
     includes filter_matches: how many distinct records that filter matched, with a few examples."""
     gate = _data_gate()
@@ -523,7 +525,7 @@ def get_access() -> dict:
     """Your access is stated in the server instructions; call this for the detail, or once first if your instructions do not state it. Who you are to this server and what you may see: which classes of information your credential is entitled to
     (confidential, personal, restricted), whether you may query data, and the SQL dialect. Whatever is not granted is absent from every answer: say it
     is withheld, never treat it as empty or zero. The server holds two things: the ontology (what the organisation's data and words mean, and the data
-    tools) and, if you hold collections, the company documents (start those with library_context)."""
+    tools) and, if you hold collections, the knowledge base: the company documents (start those with library_context)."""
     name, ent = access.caller()
     policy = _onto(_vid()).get('access_policy', {})
     meaning = {lvl: (policy.get(lvl) or '') + ('' if ent.get(lvl, True) else ' [NOT GRANTED: hidden from every answer]') for lvl in ('internal', 'confidential', 'personal', 'restricted')}

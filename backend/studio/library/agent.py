@@ -427,7 +427,7 @@ def library_context(query: Annotated[str, Field(description="The user's question
                     depth: Annotated[int, Field(description='Hops of graph traversal from the found topics', ge=1, le=3)] = 1,
                     full_pages: Annotated[bool, Field(description='Return each topic page whole instead of the matched passages (much longer)')] = False,
                     include_history: HISTORY = False) -> dict:
-    """START HERE for any question the company documents may answer: what the organisation says about a policy, procedure, product, plan, price,
+    """START HERE for any question the knowledge base (the company documents) may answer: what the organisation says about a policy, procedure, product, plan, price,
     offer, eligibility rule or how-to. Pass the question as asked. Searches the topic pages by meaning and words, reranks, and returns for each collection
     a map of what the documents know and the evidence for the question: `topics` (the topic pages that hold the best passages for the question,
     best first, each with its summary, its `outline` of headings and `passages`: every part of the page among the best matches, with the text just
@@ -561,7 +561,7 @@ def library_search(query: Annotated[str, Field(description='What you want to fin
                    collection: Annotated[str | None, Field(description='Limit to one collection (name, slug or id); omit to search all you may read')] = None,
                    limit: Annotated[int, Field(description='Most topics per collection', ge=1, le=20)] = 10,
                    include_history: HISTORY = False) -> dict:
-    """Lightweight topic discovery in the company documents: slugs, titles, summaries, scores and the single best matching chunk, no page body. Use it
+    """Lightweight topic discovery in the knowledge base: slugs, titles, summaries, scores and the single best matching chunk, no page body. Use it
     to see which topics exist before reading some with library_topic, or traversing from them. Cheaper than library_context but not enough to answer from:
     to answer a question, call library_context.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
@@ -630,8 +630,8 @@ def library_topic(collection: Annotated[str, Field(description='Collection name,
 def library_topic_claims(collection: Annotated[str, Field(description='Collection name, slug or id')],
                          topic: Annotated[str, Field(description='Topic slug, title or alias')],
                          include_history: HISTORY = False) -> dict:
-    """All active claims of a topic, each with its exact quote copied from the source wiki, the source, the wiki version the quote comes from and the wiki
-    passage it sits in. Use it when you need provenance: "where does this fact come from?". Read the quoted page with library_source.
+    """All active claims of a topic, each with its exact quote copied from the verified document page, the document, the page version the quote comes from and
+    the passage it sits in. Use it when you need provenance: "where does this fact come from?". Read the quoted page with library_source.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
     col = _pick(collection)
     t, err = _topic_or_error(col, topic)
@@ -658,8 +658,8 @@ def library_topic_claims(collection: Annotated[str, Field(description='Collectio
 @_safe
 def library_topic_sources(collection: Annotated[str, Field(description='Collection name, slug or id')],
                           topic: Annotated[str, Field(description='Topic slug, title or alias')]) -> dict:
-    """The source documents that contributed to a topic: name, kind, address, the version of each source wiki the topic was built from, and whether that
-    wiki is still the approved one. Read a source's wiki with library_source.
+    """The source documents that contributed to a topic: name, kind, address, the version of each verified document page the topic was built from, and
+    whether that page is still the approved one. Read a document's page with library_source.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
     if not access.shows_sources():
         return {'error': 'your credential does not show sources'}
@@ -702,7 +702,7 @@ def library_traverse(collection: Annotated[str, Field(description='Collection na
 def library_source_search(query: Annotated[str, Field(description='Concept or keywords')],
                           collection: Annotated[str | None, Field(description='Limit to one collection (name, slug or id); omit to search all you may read')] = None,
                           limit: Annotated[int, Field(description='Most documents per collection', ge=1, le=10)] = 5) -> dict:
-    """Search the approved source wikis (the verified page written from each document) by meaning and words. Returns documents with the passage that
+    """Search the verified document pages (the page written from each document and checked against it) by meaning and words. Returns documents with the passage that
     matched. Use it after library_context, for a detail the topic pages do not carry, or to find which documents discuss something; then read one with
     library_source.
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
@@ -722,7 +722,7 @@ def library_source_search(query: Annotated[str, Field(description='Concept or ke
                 break
         if out:
             blocks.append({**_head(col), 'sources': out})
-    return {'query': query, 'results': blocks, 'note': NOTE if blocks else 'No approved source wiki matches. Say so; do not guess.',
+    return {'query': query, 'results': blocks, 'note': NOTE if blocks else 'No verified document page matches. Say so; do not guess.',
             'next': 'Read a match with library_source (source_id, query or around = its passage). Topic pages may already cover it: library_context.' if blocks else ''}
 
 
@@ -782,9 +782,9 @@ def library_source(collection: Annotated[str, Field(description='Collection name
                    query: Annotated[str | None, Field(description='Search inside this document for a question or keywords')] = None,
                    around: Annotated[int | None, Field(description='Read the passages around this passage number (a `wiki_passage` of a claim, or a `passage` of a search hit)', ge=0)] = None,
                    window: Annotated[int, Field(description='With `query` or `around`: passages to add on each side of each match (nearest first, as many as fit). Keep 1: tables and lists often continue in the next passage', ge=0, le=3)] = 1,
-                   original: Annotated[bool, Field(description='Read the original extracted text of the document instead of its verified wiki (rarely needed)')] = False) -> dict:
-    """Read a source document. By default its approved wiki: the verified, standalone page written from the document, which topics and claims quote.
-    With neither `query` nor `around` you get the whole wiki page; `query` searches inside it (by meaning and words) and returns the best passages with
+                   original: Annotated[bool, Field(description='Read the original extracted text of the document instead of its verified page (rarely needed)')] = False) -> dict:
+    """Read a source document. By default its verified page: the standalone page written from the document and checked against it, which topics and claims quote.
+    With neither `query` nor `around` you get the whole verified page; `query` searches inside it (by meaning and words) and returns the best passages with
     their neighbours; `around` reads a passage and its neighbours. `original=true` reads the document's original extracted text instead (unreviewed).
     Each result carries its collection's usage tag: `public` may be shared with customers; `internal` is for your understanding only, do not quote it to customers."""
     col = _pick(collection)
@@ -815,7 +815,7 @@ def library_source(collection: Annotated[str, Field(description='Collection name
         return {**head, 'view': 'original', 'passages_in_document': total, 'passages': passages, 'not_included': left, 'note': 'Original extracted text, not reviewed.'}
     ver, md = index.approved_wiki(col.id, sid)
     if md is None:
-        return {**head, 'error': 'this document has no approved wiki yet; read its original text with original=true'}
+        return {**head, 'error': 'this document has no verified page yet; read its original text with original=true'}
     head = {**head, 'view': 'wiki', 'wiki_version': ver}
     if not (query and query.strip()) and around is None:
         cut = len(md) > READ_CHARS * 2

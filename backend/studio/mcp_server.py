@@ -17,13 +17,15 @@ from .library import agent as library_agent, scope as library_scope
 GUIDE = """# @NAME@: how to use this server
 
 This server is the organisation's memory, in two parts. The **ontology** is its dictionary for data: the business entities, the exact meaning of the
-words people use about them ("active", "unpaid", a plan name), how they join, what is sensitive, and the database that implements them. The
-**knowledge base** is what the organisation knows from its documents: verified topic pages by subject, each fact backed by a claim with its exact quote.
+words people use about them ("active", "unpaid", a plan name), how they join, what is sensitive, and the database that implements them.
+Each entity is a kind of business record (Customer, Invoice), not one record: `describe` gives its meaning, fields, allowed values and filters;
+the records themselves are read with `plan_query` and `query_data`.
+The **knowledge base** is what the organisation knows from its documents: verified topic pages by subject, each fact backed by a claim with its exact quote.
 
 ## Tools
 Ontology and data: `get_access` (what may I see) - `search` (find by words or codes) - `describe` (what a word means, or anything by name) -
 `join_path` (how entities join) - `plan_query` (everything for one SQL statement) - `query_data` (run it, read-only).
-Documents (only if your credential has collections): `library_context` (PRIMARY: the matching topics, their passages and links, for a question) - `library_search` (which topics
+Knowledge base (only if your credential has collections): `library_context` (PRIMARY: the matching topics, their passages and links, for a question) - `library_search` (which topics
 exist) - `library_topic` (one page, or one section of it) - `library_topic_claims` (facts with exact quotes) - `library_topic_sources` (documents behind a topic) -
 `library_traverse` (related topics) - `library_source_search` / `library_source` (the verified page of each document, for detail) -
 `library_figure` (a document's screenshot, diagram or chart, with its image) - `library_vocabulary` - `library_collections`. A credential without "sources"
@@ -35,7 +37,7 @@ gets pages with no citation markers or links, and no `library_topic_sources` or 
 ## Read every question in three steps
 1. **Understand the words.** People use their own words; the ontology says what they mean here. When a question turns on a business word
    (active, open, unpaid, premium, a product, plan or team name, an abbreviation) and you are not sure of its exact meaning, `describe(word)` gives the
-   definition, synonyms and the filter that implements it (a word the model does not know is looked up in the documents). Use `search` when you do
+   definition, synonyms and the filter that implements it (a word the ontology does not define is looked up in the knowledge base). Use `search` when you do
    not know the name. Never assume a meaning. (For a data question you can skip this: `plan_query` resolves the words itself.)
 2. **Route.**
    - What the organisation SAYS (a policy, procedure, product, plan, price, offer, eligibility rule, how-to) -> the documents: `library_context`.
@@ -78,7 +80,7 @@ that tag is on every result, obey it.
 ## How to answer
 - Name the entities and columns you used. Say when an item is `pending_confirmation` (not confirmed by the team), and when a definition is only a
   `working` reading.
-- Say when data is synthetic, or when a figure is indicative because the model marks its definition as pending confirmation.
+- Say when data is synthetic, or when a figure is indicative because the ontology marks its definition as pending confirmation.
 - Do not invent entities, columns, joins, example values, rules or facts: only report what the tools returned. Results carry a `next` hint: follow it.
 - Never search for restricted data (identity numbers, credentials and the like): state that it is not available.
 - Links marked optional or unreliable can be empty: a missing link is not evidence that the related thing does not exist. Say so when your path uses one.
@@ -112,7 +114,7 @@ def build_instructions(onto=None, view=None):
     return text
 
 
-DOC_TOOLS_LINE = GUIDE[GUIDE.index('Documents (only if your credential has collections)'):GUIDE.index('## Start')]
+DOC_TOOLS_LINE = GUIDE[GUIDE.index('Knowledge base (only if your credential has collections)'):GUIDE.index('## Start')]
 
 
 def _drop_section(text, head, replacement):
@@ -216,8 +218,8 @@ def http_routes():
     return routes
 
 
-TITLES = {'get_access': 'What may I see?', 'search': 'Search the model', 'describe': 'Look something up', 'join_path': 'How entities join',
-          'plan_query': 'Plan a data query', 'query_data': 'Run a read-only SQL query'}
+TITLES = {'get_access': 'Check my access', 'search': 'Ontology: find a term or table', 'describe': 'Ontology: explain a business term',
+          'join_path': 'Ontology: how tables connect', 'plan_query': 'Data: prepare a query', 'query_data': 'Data: run a read-only query'}
 
 
 def _with_caller(fn, public_name=None):
@@ -298,7 +300,7 @@ WITHOUT_SOURCES = [
     ('library_context', "the claims behind a page are in library_topic_claims, the documents in library_topic_sources.", "the claims behind a page are in library_topic_claims."),
     ('library_topic', "(sources cited as [s1], [s2]..., listed in `sources`)", ""),
     ('library_topic', "the source documents behind it and the data-model entities it is about", "the data-model entities it is about"),
-    ('library_topic_claims', "each with its exact quote copied from the source wiki, the source, the wiki version the quote comes from and the wiki passage it sits in. Use it when you need provenance: \"where does this fact come from?\". Read the quoted page with library_source.",
+    ('library_topic_claims', "each with its exact quote copied from the verified document page, the document, the page version the quote comes from and the passage it sits in. Use it when you need provenance: \"where does this fact come from?\". Read the quoted page with library_source.",
      "each with its exact quote."),
 ]
 WITHOUT_SOURCES_PARAMS = [
@@ -345,10 +347,12 @@ async def _filtered_list_tools(req):
 mcp._mcp_server.request_handlers[mcp_types.ListToolsRequest] = _filtered_list_tools
 
 # the document tools: the same wrapper, so they run as the bearer token and are logged like the others
-TITLES.update({'library_collections': 'Which document collections can I read?', 'library_context': 'Answer from the documents', 'library_search': 'Find topics', 'library_topic': 'Read a topic',
-               'library_topic_claims': 'Claims of a topic, with quotes', 'library_topic_sources': 'Documents behind a topic', 'library_traverse': 'Topics around a topic',
-               'library_source_search': 'Search the source wikis', 'library_source': 'Read a source', 'library_figure': 'A figure of a source, with its image',
-               'library_vocabulary': 'Topic and relation types'})
+TITLES.update({'library_collections': 'Knowledge base: list my collections', 'library_context': 'Knowledge base: get passages for a question',
+               'library_search': 'Knowledge base: find topics', 'library_topic': 'Knowledge base: read a topic',
+               'library_topic_claims': 'Knowledge base: facts of a topic, with quotes', 'library_topic_sources': 'Knowledge base: documents behind a topic',
+               'library_traverse': 'Knowledge base: related topics', 'library_source_search': 'Knowledge base: search inside documents',
+               'library_source': 'Knowledge base: read a document', 'library_figure': 'Knowledge base: view a figure',
+               'library_vocabulary': 'Knowledge base: kinds of topics and links'})
 for tool_name, fn in library_agent.LIBRARY.items():
     mcp.tool(name=tool_name, title=TITLES[tool_name], annotations=ToolAnnotations(title=TITLES[tool_name], readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False), structured_output=False)(_with_caller(fn, tool_name))
     if tool_name != 'library_figure':                                 # an image is for agents that read images: Alfred reads the description in the text
@@ -364,17 +368,17 @@ def guide() -> str:
     return build_instructions()
 
 
-@mcp.prompt(title='Explore a topic of the model')
+@mcp.prompt(title='Ontology: explain a subject')
 def explore_model(topic: str) -> str:
-    """Explain what the model says about a topic."""
-    return (f"Using the Curltale tools, explain what the model says about: {topic}. Check your access (stated in the server instructions, or get_access), then describe / search, "
+    """Explain what the ontology says about a subject."""
+    return (f"Using the Curltale tools, explain what the ontology says about: {topic}. Check your access (stated in the server instructions, or get_access), then describe / search, "
             f"then join_path where useful. Cite entity and column names, and flag anything pending confirmation.")
 
 
-@mcp.prompt(title='Answer from the company documents')
+@mcp.prompt(title='Knowledge base: answer a question')
 def documents_question(question: str) -> str:
     """Answer a question about what the organisation's documents say (policies, procedures, products, prices)."""
-    return (f"Answer from the company documents, using the Curltale tools: {question}\n\n"
+    return (f"Answer from the knowledge base (the company documents), using the Curltale tools: {question}\n\n"
             "Call library_context with the question. If answerable is false, say the documents do not cover it (after one retry with describe or "
             "library_search if the question used a company word); never answer from your own knowledge. If not_in_documents names something, say the "
             "documents do not mention it. answerable true only means the pages are about the question: check that a passage states the fact before giving it (library_topic with a section of the outline reads more of a page), and if none does, say the documents do not state it. Base the answer on the returned passages and pages, "
@@ -383,7 +387,7 @@ def documents_question(question: str) -> str:
             "obey each collection's usage tag: never quote an internal collection to a customer.")
 
 
-@mcp.prompt(title='Answer a question that needs the documents and the data')
+@mcp.prompt(title='Knowledge base and data: apply a rule to the data')
 def mixed_question(question: str) -> str:
     """Apply a rule from the documents to the data (eligibility, policies, offers applied to records)."""
     return (f"Answer this question, which needs both a company rule and the data, using the Curltale tools: {question}\n\n"
@@ -393,7 +397,7 @@ def mixed_question(question: str) -> str:
             "used, and say if the data is synthetic.")
 
 
-@mcp.prompt(title='Answer a data question with one query')
+@mcp.prompt(title='Data: answer with one query')
 def data_question(question: str) -> str:
     """Answer a question about the data with a single SQL statement."""
     return (f"Answer this data question using the Curltale tools: {question}\n\n"
