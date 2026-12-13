@@ -2,6 +2,20 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [0.6.1] - 2026-12-13
+
+Source pages are corrected with targeted edits, so a correction can no longer lose part of a page, and the checker also makes sure nothing in the document was left out.
+
+### Changed
+- **Corrections are edits.** When the checker finds problems on a source page, the writer now corrects it with edits: each one replaces, removes or adds after an exact piece of the page, and everything else stays exactly as it was. Before, the writer wrote the whole page again to fix one sentence, and on long documents that rewrite sometimes dropped sections it was never asked to change, such as the older entries of a changelog, the notes of a first release or a page's opening, and the shortened page could still pass. A round in which the writer makes no edit saves no new version: the same page is checked again. Corrections also write much less text, so long documents are corrected faster for the same cost.
+- **The checker also checks coverage.** Besides checking each claim against the document, the checker now reports a part of the document that the page leaves out entirely (a section, an entry, a list, a table, a procedure), with the place on the page where it belongs, and the writer adds it. A page that is still incomplete after the last correction round waits for review instead of being approved.
+
+### Fixed
+- **Alfred is no longer offered `library_figure`.** The tool returns a picture, which cannot come back to Alfred through a chat API; Alfred reads the figure descriptions on the source page instead. Agents connected through MCP still get it.
+
+### Upgrade
+- Nothing to do. Source pages written or corrected after the upgrade use edits and the coverage check; existing pages keep their text until their document is read again. Expect a few more source pages in review when a page leaves out part of its document.
+
 ## [0.6.0] - 2026-12-13
 
 Agents get shorter instructions and load a longer method, a skill, only when a question needs one.
