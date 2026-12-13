@@ -140,14 +140,14 @@ def test_instructions_state_the_callers_access_so_no_get_access_round_is_needed(
     # the two callers interleave: each handshake carries its own access
     assert 'you may query it' in _rpc(client, data, 'initialize', init)['instructions']
     names = lambda tok: sorted(t['name'] for t in _rpc(client, tok, 'tools/list')['tools'])
-    assert names(plain) == ['describe', 'get_access', 'join_path', 'search'] and 'plan_query' in names(data)
+    assert names(plain) == ['describe', 'get_access', 'join_path', 'load_skill', 'search'] and 'plan_query' in names(data)
     assert 'error' in mcp_call(client, plain, 'query_data', {'sql': 'SELECT 1'})            # hidden is not the protection: the tool still refuses
 
 
 def test_every_tool_is_documented_and_read_only(client):
     tok = auth.create_api_token('ctx-check2', {'data': True})
     tools_ = _rpc(client, tok, 'tools/list')['tools']
-    assert sorted(t['name'] for t in tools_) == ['describe', 'get_access', 'join_path', 'plan_query', 'query_data', 'search']
+    assert sorted(t['name'] for t in tools_) == ['describe', 'get_access', 'join_path', 'load_skill', 'plan_query', 'query_data', 'search']
     for t in tools_:
         assert t['annotations']['readOnlyHint'] is True and t['annotations']['destructiveHint'] is False and t.get('title'), t['name']
         assert len(t['description']) > 60, t['name']

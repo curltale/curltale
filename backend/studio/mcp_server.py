@@ -6,14 +6,18 @@ travel with them and follow every edit), tool descriptions with documented param
 import copy
 import inspect
 import time
+from typing import Annotated
 
 from mcp.server.fastmcp import Context, FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
-from . import access, activity, auth, modelview, tools
+from . import access, activity, auth, modelview, skills, tools
 from .library import agent as library_agent, scope as library_scope
 
+# The guide every agent and Alfred get. The skill catalog goes at @SKILLS@ (the skills this caller can use); the deeper procedures live in
+# studio/skills and are loaded with load_skill only when a question needs one.
 GUIDE = """# @NAME@: how to use this server
 
 This server is the organisation's memory, in two parts. The **ontology** is its dictionary for data: the business entities, the exact meaning of the
@@ -25,66 +29,47 @@ The **knowledge base** is what the organisation knows from its documents: verifi
 ## Tools
 Ontology and data: `get_access` (what may I see) - `search` (find by words or codes) - `describe` (what a word means, or anything by name) -
 `join_path` (how entities join) - `plan_query` (everything for one SQL statement) - `query_data` (run it, read-only).
-Knowledge base (only if your credential has collections): `library_context` (PRIMARY: the matching topics, their passages and links, for a question) - `library_search` (which topics
-exist) - `library_topic` (one page, or one section of it) - `library_topic_claims` (facts with exact quotes) - `library_topic_sources` (documents behind a topic) -
-`library_traverse` (related topics) - `library_source_search` / `library_source` (the verified page of each document, for detail) -
-`library_figure` (a document's screenshot, diagram or chart, with its image) - `library_vocabulary` - `library_collections`. A credential without "sources"
-gets pages with no citation markers or links, and no `library_topic_sources` or `library_figure`: do not ask for them.
+Skills: `load_skill` (a procedure for one hard case, see Skills below).
+Knowledge base (only if your credential has collections): `library_context` (PRIMARY: the matching topics, their passages and links, for a question) - `library_topic` (one page,
+or one section of it) - `library_topic_claims` (facts with exact quotes) - `library_traverse` (related topics) - `library_source_search` / `library_source`
+(the verified page of each document) - `library_search`, `library_topic_sources`, `library_figure`, `library_vocabulary`, `library_collections`.
+A credential without "sources" gets pages with no citation markers or links, and no `library_topic_sources` or `library_figure`: do not ask for them.
 
 ## Start
 @ACCESS@Whatever it does not grant is absent from every answer: say it is withheld, never treat it as empty or zero.
 
-## Read every question in three steps
-1. **Understand the words.** People use their own words; the ontology says what they mean here. When a question turns on a business word
-   (active, open, unpaid, premium, a product, plan or team name, an abbreviation) and you are not sure of its exact meaning, `describe(word)` gives the
-   definition, synonyms and the filter that implements it (a word the ontology does not define is looked up in the knowledge base). Use `search` when you do
-   not know the name. Never assume a meaning. (For a data question you can skip this: `plan_query` resolves the words itself.)
-2. **Route.**
-   - What the organisation SAYS (a policy, procedure, product, plan, price, offer, eligibility rule, how-to) -> the documents: `library_context`.
-   - What the data SHOWS (how many, which records, totals, rankings, a record's details) -> the data: `plan_query`, then `query_data`.
-   - What something MEANS or where it lives -> the ontology: `describe`, `search`, `join_path`.
-   - BOTH (a rule applied to the data: "which customers can still get a refund?", "how many accounts qualify for the premium offer?"):
-     a. `library_context` for the rule and its exact conditions;
-     b. the topic's `model` list names the entities it is about; `describe` a condition's words if their data meaning is unclear;
-     c. `plan_query` with the question restated with those conditions, then ONE statement with `query_data`;
-     d. answer with the rule (cite the topic) and the figure (name the definitions used).
-3. **Answer with evidence**: topics by title, entities and columns by name, and what was withheld, pending or synthetic.
+## Route every question
+- What the organisation SAYS (a policy, procedure, product, plan, price, offer, eligibility rule, how-to) -> the documents: `library_context`.
+- What the data SHOWS (how many, which records, totals, rankings, a record's details) -> the data: `plan_query`, then ONE `query_data` statement.
+- What something MEANS or where it lives -> the ontology: `describe`, `search`. Never assume what a business word means: `describe(word)` gives
+  its definition and the filter that implements it (`plan_query` resolves the words of a data question by itself).
+- BOTH (a rule applied to the data): the rule and its exact conditions from `library_context`, then the data with those conditions.
 
 ## Data questions
-Only if `get_access` says data is allowed. Work like an analyst who knows SQL:
-1. Map each noun of the question to the MOST SPECIFIC entity (a specific entity rather than a general one that unifies several kinds).
-2. Call `plan_query` ONCE with the question and ALL the entities involved. For an overview of one record, use its entity as the grain and put every
-   related entity in that same call. It returns tables, columns with exact allowed values, join keys, the definitions that apply (already
-   pre-filled as filters), a runnable SQL skeleton, and the document topics about these entities.
-3. Write ONE SQL statement that joins, filters, aggregates and ranks inside the database: one pre-aggregated subquery per one-to-many branch, LEFT
-   JOINed on the grain key (the skeleton shows how). Apply ONLY the filters the question asks for and the definitions provide: never add status or
-   scope filters of your own (such as restricting to 'active' records). Never run several small queries and combine their results yourself. A record
-   you only know by name is filtered by name in the same statement (the skeleton's WHERE comment shows how): do not run a separate query for its id.
-4. Run it with `query_data`, then answer from the result. If it errors, the error says where the column really lives: fix and retry.
+Only if `get_access` says data is allowed.
+1. Map each noun of the question to the MOST SPECIFIC entity.
+2. Call `plan_query` ONCE with the question and ALL the entities involved (for an overview of one record: its entity as the grain, every related
+   entity in the same call).
+3. Write ONE SQL statement from its skeleton: one pre-aggregated subquery per one-to-many branch, LEFT JOINed on the grain key; only the filters the
+   question asks for and the definitions provide; a record known by name is filtered by name in the same statement. Never run several small
+   queries and combine their results yourself.
+4. Run it with `query_data`. If it errors, the error says where the column really lives: fix and retry.
 
 ## Document questions
-Call `library_context` with the question. If `answerable` is false, the documents do not cover it: say so and do not answer from your own knowledge
-(first try once more if the question used a company word: `describe` it, or `library_search` with other words). If `not_in_documents` lists a name or
-code of the question, the documents never mention it: say so instead of assuming (a list of supported systems that does not name it is not a yes, and
-not always a no). `answerable` true is a hint, not a verdict: it means the pages are about the question, not that they state the answer. Before
-answering, check that a returned passage states the fact (more carefully with `confidence` low). Each topic comes with its summary, its `outline` of
-headings and the `passages` that best match the question; when they do not settle it, read the section that should (`library_topic` with `section`, a
-heading of the outline) or the whole page before saying the documents do not state it. Base the answer on what the tools returned; for the exact quote of a fact use `library_topic_claims`; for a detail a page lacks use `library_source_search` / `library_source`. Never guess
-slugs: use only those the tools returned. If topics conflict, say so first. Pages state what is current; facts a newer document replaced are history,
-returned only with `include_history=true` (on every document tool): use it when the question is about the past or what changed. `earlier_facts` on a
-topic counts them; `earlier_facts_match` on an unanswerable result means the documents no longer state it: say that, not that they never covered it.
-Results are grouped by collection and never mixed. Every collection is
-`public` (may be shared with customers) or `internal` (for your own understanding: never quote it or refer to it when talking with customers);
-that tag is on every result, obey it.
+Call `library_context` with the question as asked. If `answerable` is false, the documents do not cover it: say so and never answer from your own
+knowledge. If `not_in_documents` lists a name or code of the question, the documents never mention it: say so. `answerable` true means the pages are
+about the question, not that they state the answer: check that a returned passage states the fact before giving it. Results are grouped by
+collection, each `public` (may be shared with customers) or `internal` (for your own understanding: never quote it to customers); obey the tag.
+Facts a newer document replaced are history: ask with `include_history=true` when the question is about the past.
 
 ## How to answer
-- Name the entities and columns you used. Say when an item is `pending_confirmation` (not confirmed by the team), and when a definition is only a
-  `working` reading.
-- Say when data is synthetic, or when a figure is indicative because the ontology marks its definition as pending confirmation.
-- Do not invent entities, columns, joins, example values, rules or facts: only report what the tools returned. Results carry a `next` hint: follow it.
+- Cite topics by title, entities and columns by name, and the definitions used. Say when an item is `pending_confirmation` or a definition only
+  `working`, when data is synthetic, and what was withheld.
+- Only report what the tools returned: no invented entities, columns, joins, values, rules or facts. If topics conflict, say so first. Never guess slugs.
 - Never search for restricted data (identity numbers, credentials and the like): state that it is not available.
-- Links marked optional or unreliable can be empty: a missing link is not evidence that the related thing does not exist. Say so when your path uses one.
-"""
+- Links marked optional or unreliable can be empty: a missing link is not evidence that the related thing does not exist.
+- Results carry a `next` hint: follow it.
+@SKILLS@"""
 
 
 ASK_ACCESS = 'Call `get_access` once. '
@@ -98,7 +83,7 @@ def build_instructions(onto=None, view=None):
     except Exception:
         pass                                                      # no published version yet: the guide alone still works
     name = ((onto or {}).get('ontology') or {}).get('name') or 'Curltale AI'
-    text = GUIDE.replace('@NAME@', name)
+    text = guide_text(view).replace('@NAME@', name)
     if not view:
         return text.replace('@ACCESS@', ASK_ACCESS)
     text = text.replace('@ACCESS@', access_statement(view) + ' ')
@@ -110,11 +95,22 @@ def build_instructions(onto=None, view=None):
         text = text.replace('Only if `get_access` says data is allowed. ', '')
     if not view['collections']:
         text = _drop_section(text, '## Document questions', '')
-        text = text.replace(DOC_TOOLS_LINE, '')
+        text = text.replace(_doc_tools_line(text), '')
     return text
 
 
-DOC_TOOLS_LINE = GUIDE[GUIDE.index('Knowledge base (only if your credential has collections)'):GUIDE.index('## Start')]
+def guide_text(view=None):
+    """The guide before the name and the access are filled in, with the catalog of the skills this caller can use (all of them when the caller is
+    unknown: the general guide)."""
+    docs, data = (bool(view['collections']), bool(view['data'])) if view else (True, True)
+    return GUIDE.replace('@SKILLS@', '\n' + skills.catalog(docs, data))
+
+
+def _doc_tools_line(text):
+    return text[text.index('Knowledge base (only if your credential has collections)'):text.index('## Start')]
+
+
+DOC_TOOLS_LINE = _doc_tools_line(GUIDE)
 
 
 def _drop_section(text, head, replacement):
@@ -153,7 +149,7 @@ def caller_view(tok):
     return {'ent': ent, 'data': ent['data'], 'sources': ent['sources'], 'collections': cols}
 
 
-mcp = FastMCP('curltale', instructions=GUIDE, streamable_http_path='/mcp', stateless_http=True, json_response=True,
+mcp = FastMCP('curltale', instructions=guide_text().replace('@NAME@', 'Curltale AI').replace('@ACCESS@', ASK_ACCESS), streamable_http_path='/mcp', stateless_http=True, json_response=True,
               transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
 
 
@@ -353,6 +349,22 @@ TITLES.update({'library_collections': 'Knowledge base: list my collections', 'li
                'library_traverse': 'Knowledge base: related topics', 'library_source_search': 'Knowledge base: search inside documents',
                'library_source': 'Knowledge base: read a document', 'library_figure': 'Knowledge base: view a figure',
                'library_vocabulary': 'Knowledge base: kinds of topics and links'})
+def load_skill(name: Annotated[str, Field(description="The skill's name, as the Skills section of the server instructions lists it (for example dig-deeper)")]) -> dict:
+    """Load a skill from the Skills section of the server instructions: a short procedure for the one situation its "use when" names. Most
+    questions need none. Load each skill at most once per conversation."""
+    data = access.caller()[1].get('data', False)
+    try:
+        docs = bool(library_agent.readable())
+    except Exception:
+        docs = False
+    return skills.load(name, docs, data)
+
+
+tools.BY_NAME['load_skill'] = load_skill                              # Alfred calls tools by name through tools.call
+TITLES['load_skill'] = 'Load a working method'
+mcp.tool(name='load_skill', title=TITLES['load_skill'], annotations=ToolAnnotations(title=TITLES['load_skill'], readOnlyHint=True, destructiveHint=False,
+                                                                                 idempotentHint=True, openWorldHint=False), structured_output=False)(_with_caller(load_skill, 'load_skill'))
+
 for tool_name, fn in library_agent.LIBRARY.items():
     mcp.tool(name=tool_name, title=TITLES[tool_name], annotations=ToolAnnotations(title=TITLES[tool_name], readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False), structured_output=False)(_with_caller(fn, tool_name))
     if tool_name != 'library_figure':                                 # an image is for agents that read images: Alfred reads the description in the text
@@ -375,28 +387,6 @@ def explore_model(topic: str) -> str:
             f"then join_path where useful. Cite entity and column names, and flag anything pending confirmation.")
 
 
-@mcp.prompt(title='Knowledge base: answer a question')
-def documents_question(question: str) -> str:
-    """Answer a question about what the organisation's documents say (policies, procedures, products, prices)."""
-    return (f"Answer from the knowledge base (the company documents), using the Curltale tools: {question}\n\n"
-            "Call library_context with the question. If answerable is false, say the documents do not cover it (after one retry with describe or "
-            "library_search if the question used a company word); never answer from your own knowledge. If not_in_documents names something, say the "
-            "documents do not mention it. answerable true only means the pages are about the question: check that a passage states the fact before giving it (library_topic with a section of the outline reads more of a page), and if none does, say the documents do not state it. Base the answer on the returned passages and pages, "
-            "use library_topic_claims for exact quotes and library_source for a missing detail. For the past or what changed, ask with include_history=true; "
-            "if earlier_facts_match is set, the documents no longer state it. Cite topics by title, say if sources conflict, and "
-            "obey each collection's usage tag: never quote an internal collection to a customer.")
-
-
-@mcp.prompt(title='Knowledge base and data: apply a rule to the data')
-def mixed_question(question: str) -> str:
-    """Apply a rule from the documents to the data (eligibility, policies, offers applied to records)."""
-    return (f"Answer this question, which needs both a company rule and the data, using the Curltale tools: {question}\n\n"
-            "1. Check your access (in the server instructions, or get_access). 2. library_context for the rule and its exact conditions (cite the topic). 3. Use the topic's `model` list for the entities "
-            "involved, and describe any condition word whose data meaning is unclear. 4. plan_query ONCE with the question restated with the rule's "
-            "conditions and all the entities. 5. ONE SQL statement with query_data. Answer with the rule and its source, the figure and the definitions "
-            "used, and say if the data is synthetic.")
-
-
 @mcp.prompt(title='Data: answer with one query')
 def data_question(question: str) -> str:
     """Answer a question about the data with a single SQL statement."""
@@ -404,3 +394,25 @@ def data_question(question: str) -> str:
             "Check your access (in the server instructions, or get_access), map each noun to the most specific entity, call plan_query once, write ONE SQL statement (one pre-aggregated subquery per "
             "one-to-many branch), run it with query_data and answer from the result. Do not run several small queries and merge them yourself. "
             "State which definitions you used and that the data is synthetic.")
+
+
+# One thin prompt per shipped skill: a person starts a skill on purpose. The procedure lives only in the skill.
+@mcp.prompt(title='Investigate a question in depth')
+def investigate(question: str) -> str:
+    """Search the knowledge base thoroughly before concluding (the dig-deeper skill)."""
+    return f"Call load_skill('dig-deeper') and follow it to answer: {question}"
+
+
+@mcp.prompt(title='Everything about a customer, product or process')
+def everything_about(subject: str) -> str:
+    """Gather what the ontology, the data and the documents hold about one thing (the follow-connections skill)."""
+    return f"Call load_skill('follow-connections') and follow it to gather everything the ontology, the data and the documents hold about: {subject}"
+
+
+@mcp.prompt(title='Apply a documented rule to the data')
+def apply_rule(question: str) -> str:
+    """Apply a rule from the documents to the records (the rule-meets-data skill)."""
+    return f"Call load_skill('rule-meets-data') and follow it to answer: {question}"
+
+
+

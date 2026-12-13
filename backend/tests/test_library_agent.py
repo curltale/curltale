@@ -62,8 +62,8 @@ def library(client, world, ai, embedded):
 
 def test_document_tools_are_listed_only_to_credentials_that_can_read_something(client, library):
     names = lambda tok: sorted(t['name'] for t in _rpc(client, tok, 'tools/list')['tools'])
-    assert names(library['toks']['none']) == ['describe', 'get_access', 'join_path', 'search']                     # no data entitlement: no data tools either
-    assert names(library['toks']['a']) == sorted(['describe', 'get_access', 'join_path', 'search'] + list(agent.LIBRARY))
+    assert names(library['toks']['none']) == ['describe', 'get_access', 'join_path', 'load_skill', 'search']                     # no data entitlement: no data tools either
+    assert names(library['toks']['a']) == sorted(['describe', 'get_access', 'join_path', 'load_skill', 'search'] + list(agent.LIBRARY))
     for t in _rpc(client, library['toks']['a'], 'tools/list')['tools']:
         if t['name'].startswith('library_'):
             assert 'public' in t['description'] and 'internal' in t['description'] and 'do not quote' in t['description']           # the rule is in every tool's description
@@ -342,11 +342,13 @@ def test_the_graph_endpoint_stays_inside_the_collection(client, library):
 def test_an_external_agent_is_told_how_to_read_a_question_and_what_to_do_next(client, library):
     tok, none = library['toks']['a'], library['toks']['none']
     ins = _rpc(client, tok, 'initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}})['instructions']
-    for needle in ('Understand the words', 'Route', 'BOTH', "topic's `model` list", 'library_context', 'answerable', 'never quote it', 'ONE statement'):
+    for needle in ('Never assume what a business word means', 'Route', 'BOTH', 'library_context', 'answerable', 'never quote it', 'ONE `query_data` statement',
+                   '`dig-deeper`: Use when'):
         assert needle in ins, needle
+    assert '`rule-meets-data`' not in ins                                                  # a skill for documents and data: this token has no data
     assert len(ins) < 12000
     prompts = {p['name'] for p in _rpc(client, tok, 'prompts/list')['prompts']}
-    assert prompts >= {'explore_model', 'data_question', 'documents_question', 'mixed_question'}
+    assert prompts == {'explore_model', 'data_question', 'investigate', 'everything_about', 'apply_rule'}
     descs = {t['name']: t['description'] for t in _rpc(client, tok, 'tools/list')['tools']}
     assert 'stated in the server instructions' in descs['get_access'] and 'never assume' in descs['describe'] and 'plan_query' not in descs     # a token without data
     assert 'START HERE' in descs['library_context'] and 'policy, procedure, product' in descs['library_context']

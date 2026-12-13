@@ -5,7 +5,7 @@ import time
 import httpx
 from . import access, activity, config, llm, modelview, tools, settings
 from .library import agent as library_agent
-from .mcp_server import GUIDE, mcp
+from .mcp_server import guide_text, mcp
 
 
 HEADER = """You are Alfred, the assistant inside Curltale AI, a tool where modellers manage the semantic model and ontology "@NAME@".
@@ -44,7 +44,7 @@ EXTRAS = """
 
 def system_prompt(page, ent=None):
     onto = tools._onto(tools._vid())
-    guide_body = GUIDE.split('\n', 1)[1].replace('@NAME@', '')                    # the same guide external agents get, without its title
+    guide_body = guide_text().split('\n', 1)[1].replace('@NAME@', '')               # the same guide external agents get, without its title
     guide_body = guide_body.replace('@ACCESS@', 'Your entitlements are stated below, so do not call `get_access`. ')   # saves a model round trip
     ctx = ''
     if page:

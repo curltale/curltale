@@ -11,7 +11,7 @@ It has two halves that share one login, one settings page, one activity log, one
 - **The ontology** is a governed model of your data: entities, fields, relationships, and the words people use ("open", "active", "unpaid") as exact conditions. It is versioned, reviewed and published like code, and it turns a question in plain language into one correct, read-only SQL statement on your own database, under the same access rules every time.
 - **The knowledge library** is what people know about the business, kept in documents, web pages and heads. Files, pages and interviews become cited, reviewable topic pages in isolated **collections**, each with its own access. Screenshots, diagrams and charts are read too: described where they sit, and kept with their document. Every fact carries its exact quote and the source it came from. Topics can point at model entities ("this policy governs Invoice"), but the model never contains document content.
 
-Agents reach both through an MCP server with seventeen read-only tools. People reach both through the app and Alfred.
+Agents reach both through an MCP server with eighteen read-only tools, and short instructions plus **skills**: longer methods an agent loads only when a question needs one (dig deeper in the documents, follow connections, apply a documented rule to the data). People reach both through the app and Alfred, which uses the same instructions and skills.
 
 It runs on your infrastructure: two containers to start (the app and PostgreSQL), plus optional ones when you need them. Your data stays in your database; Curltale reads it read-only, on demand. Open source, MIT.
 

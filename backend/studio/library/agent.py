@@ -26,7 +26,7 @@ import re
 from contextvars import ContextVar
 from typing import Annotated, Literal
 from pydantic import Field
-from .. import access, config, embeddings, settings, vectors
+from .. import access, config, embeddings, settings, skills, vectors
 from ..db import J, conn
 from . import bridge, index, rerank, retrieval, scope as S, topics, vocab, words
 
@@ -530,7 +530,7 @@ def library_context(query: Annotated[str, Field(description="The user's question
                 'state it; to see what they used to say, ask again with include_history=true.')
     if answerable and absent:
         note += f" The documents never mention: {', '.join(absent)}. Say so rather than assume an answer about {'it' if len(absent) == 1 else 'them'}."
-    return {'query': query, 'answerable': answerable, 'confidence': confidence, **({'not_in_documents': absent} if absent else {}), 'results': blocks,
+    res = {'query': query, 'answerable': answerable, 'confidence': confidence, **({'not_in_documents': absent} if absent else {}), 'results': blocks,
             'meta': {'topics_found': sum(len(b.get('topics', [])) for b in blocks), 'total_tokens': total, 'best_relevance': round(best_overall, 3) if best_overall is not None else None,
                      'words_found': list(most_found) if most_found is not None else None,
                      'reranker': rerank.model_name()},
@@ -540,6 +540,18 @@ def library_context(query: Annotated[str, Field(description="The user's question
                      'Applying a rule to the data: plan_query with the entities in a topic\'s `model` list. What the documents used to say: include_history=true.') if answerable else
                     ('Before saying the documents do not cover it: if the question uses a company-specific word, describe(word) gives its meaning and other '
                      'names, then try library_context with those words once.')}
+    hint = _skill_hint(answerable, confidence)
+    if hint:
+        res['next'] += ' ' + hint
+    return res
+
+
+def _skill_hint(answerable, confidence):
+    """A weak result names dig-deeper. A good result names nothing: the catalog in the instructions says when the other skills fit,
+    and a hint on every result made obedient models load a skill for every question."""
+    if not answerable or confidence == 'low':
+        return skills.nudge('dig-deeper', 'If no passage states the answer, before saying so').strip()
+    return ''
 
 
 CONFIDENT = 0.5                                       # a best relevance at or above it, with every name of the question in the documents: confidence high
