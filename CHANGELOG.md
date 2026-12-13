@@ -2,6 +2,20 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [0.6.0] - 2026-12-13
+
+Agents get shorter instructions and load a longer method, a skill, only when a question needs one.
+
+### Added
+- **Skills.** The instructions every agent and Alfred receive are now shorter, and end with a list of skills, each with one line saying when to use it. An agent loads a skill's full method with the new `load_skill` tool, once per conversation, only when its situation applies: *dig-deeper* (a weak document search, before saying the documents do not answer), *follow-connections* (everything about one thing, or how two things relate) and *rule-meets-data* (which records, or how many, a documented rule applies to). A weak document result names *dig-deeper* in its `next` hint. Each agent sees only the skills its access can use. It works with any MCP client and any AI model, because `load_skill` is an ordinary tool.
+
+### Changed
+- **Prompts.** The prompts *Knowledge base: answer a question* and *Knowledge base and data: apply a rule to the data* are replaced by one prompt per skill: *Investigate a question in depth*, *Everything about a customer, product or process* and *Apply a documented rule to the data*. *Ontology: explain a subject* and *Data: answer with one query* stay.
+- **Continuous integration** uses the current major versions of the GitHub actions (checkout, setup-python, setup-node), which run on Node 24.
+
+### Upgrade
+- Nothing to do. Agents see one more tool, `load_skill`, and get the new instructions when they next connect. Clients that saved the two retired prompts should use *Investigate a question in depth* and *Apply a documented rule to the data* instead.
+
 ## [0.5.5] - 2026-12-12
 
 Code, configuration, formulas, ordered steps and tables of values stay exactly as the document gives them, and agents get one clear name for each part of the server.
