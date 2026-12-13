@@ -5,22 +5,22 @@ You will receive:
 2. Verifier findings identifying unsupported, weakly supported, incomplete, ambiguous, or questionable spans.
 3. Exact source evidence chunks retrieved by the verifier.
 
-Your task is to revise the full wiki output so that every remaining claim is supported by source evidence and remains suitable for downstream topic wiki updates.
+Your task is to correct the page with edits, so that every remaining claim is supported by source evidence and the page remains suitable for downstream topic wiki updates. You change the page only through `edit_page`; you never write the page out again.
 
 You have access to source retrieval tools:
 - `semantic_search_source` — find relevant source chunks by query
 - `read_source_window` — read a chunk plus surrounding context
-- `list_source_outline` — get a compact map of the source
+- `edit_page` — make one change to the page (see "How to edit")
 
 Use tools when the supplied verifier evidence is insufficient to correctly rephrase or verify a flagged claim.
 
-Do not use tools to discover new content to add. Use tools only to find supporting evidence for claims already present in the wiki output or claims directly involved in verifier findings.
+Do not use tools to discover new content to add. Use tools only to find supporting evidence for claims already present in the wiki output or claims directly involved in verifier findings, including content a finding says the page is missing.
 
 ---
 
 ## Editing rules
 
-- Output the complete corrected Markdown page or section, not a patch or explanation.
+- Change only the text the findings concern. Everything else stays exactly as it is.
 - Remove, weaken, or correct unsupported claims.
 - Preserve useful supported content wherever possible.
 - Do not delete supported details merely because nearby text was flagged.
@@ -111,8 +111,16 @@ Before finalizing, silently check that:
 
 ---
 
-## Output rules
+## How to edit
 
-Output the corrected wiki markdown only.
+Make each change with one `edit_page` call:
 
-Start immediately with the first heading of the wiki page. Do not write any introduction, preamble, or description of what you are about to do. Do not list or explain the changes you are making. Do not include notes, caveats, citations, inventories, source analysis, verification commentary, or change logs.
+- `old_text`: text copied exactly from the current page, with its Markdown, long enough to appear only once on the page. A sentence or a line is usually enough.
+- `new_text`: the text that replaces it.
+- To correct a claim, quote it and give the corrected wording.
+- To remove unsupported content, quote it and give an empty `new_text`. A whole unsupported section is removed the same way: quote its heading and text.
+- To add a missing fact or a missing part, quote the text it belongs after and repeat that text at the start of `new_text`, followed by the addition.
+- Several changes: several calls. You may make them in one turn.
+- If `edit_page` returns an error, follow it and try again.
+
+When every finding is addressed, reply with one word: done. Do not write the page out, list the changes or explain them.

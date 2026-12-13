@@ -32,7 +32,9 @@ class Fake:
             self.tool_results.append(run_tool('list_source_outline', {}))
             v = self.verdicts.pop(0) if len(self.verdicts) > 1 else self.verdicts[0]
             return (v if isinstance(v, str) else json.dumps(v)), 2
-        return 'Sure.\n\n' + self.amended, 0
+        page = messages[1]['content'].split('Current wiki page:\n\n', 1)[1].split('\n\nVerifier findings and evidence:', 1)[0]
+        self.tool_results.append(run_tool('edit_page', {'old_text': page, 'new_text': self.amended}))      # the amendment writer edits; here it replaces it all
+        return 'done', 1
 
 
 FAIL = {'verdict': 'FAIL', 'issues': [{'wiki_text': 'refundable', 'type': 'MISSING_QUALIFIER', 'reason': 'full refund, yearly only', 'evidence': ['A yearly subscription can be cancelled within thirty days for a full refund.']}]}

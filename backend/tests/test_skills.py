@@ -50,7 +50,9 @@ def test_alfred_gets_the_skills_too(dbmod):
     import asyncio
     from studio import alfred
     access.set_caller('t', {'data': True})
-    assert 'load_skill' in {t['function']['name'] for t in asyncio.run(alfred.openai_tools())}
+    offered = {t['function']['name'] for t in asyncio.run(alfred.alfred_tools(True))}
+    assert {'load_skill', 'library_context', 'describe'} <= offered and not {'get_access', 'library_figure'} & offered    # only tools Alfred can call
+    assert not any(n.startswith('library_') for n in (t['function']['name'] for t in asyncio.run(alfred.alfred_tools(False))))
     assert '## Skills' in alfred.system_prompt(None)[0]
     got = tools.call('load_skill', {'name': 'follow-connections'})                         # Alfred calls tools by name
     assert got['skill'] == 'follow-connections' and 'join_path' in got['instructions']

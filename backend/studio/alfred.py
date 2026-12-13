@@ -61,6 +61,14 @@ async def openai_tools():
     return [{'type': 'function', 'function': {'name': t.name, 'description': t.description, 'parameters': t.inputSchema}} for t in await mcp.list_tools()]
 
 
+async def alfred_tools(docs):
+    """The tools Alfred's model is offered: only those it can call by name. get_access is left out (Alfred's prompt already states the user's
+    entitlements, and models call it anyway when it is offered), and so is library_figure (its picture cannot come back as text through a chat API;
+    Alfred reads the figure descriptions in library_source). The document tools only when there is something to read (`docs`)."""
+    return [t for t in await openai_tools() if t['function']['name'] in tools.BY_NAME and t['function']['name'] != 'get_access'
+            and (docs or not t['function']['name'].startswith('library_'))]
+
+
 def _walk(x, fn):
     if isinstance(x, dict):
         return {k: _walk(v, fn) for k, v in fn(x).items()}
@@ -159,9 +167,8 @@ async def chat(messages, page=None, username='alfred', ent=None, conversation=No
         return
     stable, personal = prompt
     msgs = [{'role': 'system', 'content': stable}, {'role': 'system', 'content': personal.strip()}] + [m for m in messages if m['role'] in ('user', 'assistant')][-20:]
-    # get_access is left out: Alfred's prompt already states the user's entitlements, and models call it anyway when it is offered (a wasted round)
     docs = lib_scope is not None and await asyncio.to_thread(library_agent.available)                       # the document tools are offered only when there is something to read
-    schema = [t for t in await openai_tools() if t['function']['name'] != 'get_access' and (docs or not t['function']['name'].startswith('library_'))]
+    schema = await alfred_tools(docs)
     cites = {}
     headers = llm.headers()
     async with httpx.AsyncClient(timeout=120) as client:

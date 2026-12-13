@@ -62,6 +62,20 @@ Do not fail the output for minor stylistic compression unless factual meaning is
 
 ---
 
+## Coverage
+
+Also check in the other direction: does the wiki output cover the source? Compare it with the full source when the source is in the prompt, otherwise with `list_source_outline`.
+
+A part of the source that the wiki output leaves out entirely (a section, an entry, a list, a table, a procedure) is a missing fact. Report each missing part once, as `MISSING_FACT`, with:
+- `wiki_text`: the exact text of the wiki output that the missing part belongs after (its first heading, when the missing part comes first)
+- `reason`: which part of the source is missing
+- `evidence_chunks`: the source text of the missing part
+- `suggested_fix`: the content to add, from the source
+
+Do not report content the wiki output already gives in other words, or details too minor to matter.
+
+---
+
 ## Exact content
 
 Some content means what it says only in its exact form: changing one character, one value or one step makes it wrong. Recognize it by that test, whatever the subject and however it looks. For example: code, commands, queries, configuration files and settings with their values; API endpoints, parameters, request and response examples, error codes and messages; formulas, calculations and the definitions of their terms; identifiers such as product codes, part numbers, file paths, version strings and regulation numbers; procedures whose order matters, such as installation steps, recipes, chemical or laboratory sequences and safety procedures; tables of values such as specifications, dosages, tolerances or rates.

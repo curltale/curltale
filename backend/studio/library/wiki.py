@@ -24,7 +24,14 @@ TOOLS = [
                                                                                       'after': {'type': 'integer', 'minimum': 0, 'maximum': 8}}, 'required': ['chunk_index']}}},
     {'type': 'function', 'function': {'name': 'list_source_outline', 'description': 'Return a compact outline/snippet map of all chunks in the single source.', 'parameters': {'type': 'object', 'properties': {}}}},
 ]
-AMENDMENT_TOOLS = [t for t in TOOLS if t['function']['name'] != 'list_source_outline']     # the amendment writer already has the page and the findings: no map
+EDIT_TOOL = {'type': 'function', 'function': {
+    'name': 'edit_page',
+    'description': 'Change the page: replace old_text, which must appear exactly once on the current page, with new_text. An empty new_text deletes old_text. '
+                   'To add text, quote the text it should follow as old_text and repeat it at the start of new_text. One call per change; nothing else on the page changes.',
+    'parameters': {'type': 'object', 'properties': {'old_text': {'type': 'string', 'description': 'Exact text of the current page, copied with its Markdown; long enough to appear only once.'},
+                                                    'new_text': {'type': 'string', 'description': 'The text that replaces it; empty to delete it.'}},
+                   'required': ['old_text', 'new_text']}}}
+AMENDMENT_TOOLS = [t for t in TOOLS if t['function']['name'] != 'list_source_outline'] + [EDIT_TOOL]    # the amendment writer has the page and the findings: no map
 WINDOW_CHARS = 40000                           # one window never takes more than this
 
 
@@ -137,8 +144,9 @@ def _spans(res):
 
 
 REVIEW = ('Review your unsupported_spans before they go to the writer. Remove every entry that is not a real problem: an entry whose reason says the text is '
-          'supported, broadly or largely consistent, acceptable, a minor paraphrase, faithful, or "not an error", and any entry kept only for completeness. '
-          'Keep only entries where the wiki text is unsupported, too broad, missing a material fact or qualifier, or numerically wrong. Return the corrected JSON '
+          'supported, broadly or largely consistent, acceptable, a minor paraphrase, faithful, or "not an error", and any entry kept only to be thorough. '
+          'Keep only entries where the wiki text is unsupported, too broad, missing a material fact or qualifier, or numerically wrong, and entries for a part of the source '
+          'the wiki output leaves out entirely. Return the corrected JSON '
           'verdict in the same format: if no entry remains, return {"verdict": "PASS", "unsupported_spans": []}.')
 
 
@@ -183,27 +191,40 @@ def check(tools, markdown, whole_source=None):
         return res['verdict'], ([] if res['verdict'] == 'PASS' else spans), calls
 
 
-def _strip_amendment_preamble(text):
-    """Keep from the first Markdown heading that is not inside a code fence (the amendment writer sometimes reasons before the page)."""
-    in_fence, pos = False, 0
-    for line in (text or '').splitlines(keepends=True):
-        st = line.strip()
-        if st.startswith('```'):
-            in_fence = not in_fence
-        elif not in_fence and re.match(r'^#{1,6}\s+\S', st):
-            return text[pos:].strip()
-        pos += len(line)
-    return (text or '').strip()
+class PageEditor:
+    """The page the amendment writer corrects, one exact edit at a time: it never writes the page again, so what it does not touch cannot be lost."""
+
+    def __init__(self, markdown):
+        self.markdown, self.applied = markdown, 0
+
+    def __call__(self, args):
+        old, new = str(args.get('old_text') or ''), str(args.get('new_text') or '')
+        if not old.strip():
+            return json.dumps({'error': 'old_text is empty: quote the exact text of the page to change.'})
+        n = self.markdown.count(old)
+        if n == 1:
+            start, end = self.markdown.index(old), self.markdown.index(old) + len(old)
+        elif n > 1:
+            return json.dumps({'error': f'old_text appears {n} times on the page: quote more of the text around it, so it appears only once.'})
+        else:                                                                          # the same words with other spacing or line breaks
+            found = list(re.finditer(r'\s+'.join(re.escape(w) for w in old.split()), self.markdown))
+            if len(found) != 1:
+                return json.dumps({'error': 'old_text is not on the page' + (' exactly once' if found else '') + ': copy it exactly from the current page, with its Markdown, or quote a shorter part of it.'})
+            start, end = found[0].span()
+        self.markdown = self.markdown[:start] + new + self.markdown[end:]
+        self.applied += 1
+        return json.dumps({'ok': True, 'edits_applied': self.applied})
 
 
 def amend(tools, markdown, spans):
+    """The corrected page: the amendment writer answers the findings with edits to the page (edit_page), which are applied here.
+    Returns the page unchanged when it made none."""
     verifier_result = {'verdict': 'FAIL', 'unsupported_spans': spans}
     user = f'Current wiki page:\n\n{markdown}\n\nVerifier findings and evidence:\n\n{json.dumps(verifier_result, indent=2, ensure_ascii=False)}'
-    text, _ = llm.chat_tools([{'role': 'system', 'content': prompt('amend')}, {'role': 'user', 'content': user}], AMENDMENT_TOOLS, tools, role='writer', max_rounds=10, max_tokens=12000)
-    out = _strip_amendment_preamble(text)
-    if not out:
-        raise RuntimeError('the writer returned nothing when asked to correct the page')
-    return out
+    editor = PageEditor(markdown)
+    llm.chat_tools([{'role': 'system', 'content': prompt('amend')}, {'role': 'user', 'content': user}], AMENDMENT_TOOLS,
+                   lambda name, args: editor(args) if name == 'edit_page' else tools(name, args), role='writer', max_rounds=20, max_tokens=6000)
+    return editor.markdown
 
 
 def number_spans(markdown, text):
@@ -254,6 +275,9 @@ def run(cid, sid, text, title, parts, ctx=None):
         if verdict == 'ERROR' or not spans:
             continue                                                                    # nothing actionable: verify the same version again
         step(f'correcting {len(spans)} problem(s)', 65 + int(25 * (rnd + 0.5) / (rounds + 1)))
-        md = amend(tools, md, spans)
+        fixed = amend(tools, md, spans)
+        if fixed.strip() == md.strip():                                                 # no edit: check the same version again
+            continue
+        md = fixed
         ver = save_version(cid, sid, md, 'amended')
     return 'needs_review'
