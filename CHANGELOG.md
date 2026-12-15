@@ -2,6 +2,16 @@
 
 All notable changes are listed here. The project follows semantic versioning; before 1.0, minor versions may change behaviour.
 
+## [Unreleased]
+
+### Changed
+- **PostgreSQL 18.** `docker-compose.example.yml` now pins pgvector 0.8.7 on PostgreSQL 18 (it was 16), and its volume is mounted at `/var/lib/postgresql`, where the PostgreSQL 18 images keep their data. The test suite and the PostgreSQL demo database run on 18 too.
+
+### Upgrade
+- **Move your database to PostgreSQL 18**, following [Moving to PostgreSQL 18](https://kb.curltale.com/admin/operations/#moving-to-postgresql-18): a dump and a restore into a new volume, with Curltale stopped meanwhile. Releases are no longer tested on PostgreSQL 16.
+- **Do not change only the image.** PostgreSQL 18 does not read the files of 16: the database refuses to start, and your data is left untouched (put the old image and volume line back).
+- **Demo databases**, if you use them: the PostgreSQL one does not start on its old volume. Delete that volume (`<project>_sampledb_data`) and load the sample data again.
+
 ## [0.6.1] - 2026-12-13
 
 Source pages are corrected with targeted edits, so a correction can no longer lose part of a page, and the checker also makes sure nothing in the document was left out.

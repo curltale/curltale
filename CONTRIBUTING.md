@@ -11,7 +11,7 @@ Thanks for helping. Issues and pull requests are welcome.
 
 ```sh
 python -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r backend/requirements.lock && .venv/bin/pip install -r backend/requirements-dev.txt
-docker run -d --name curltale-testdb -e POSTGRES_PASSWORD=dev -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.7-pg16-bookworm
+docker run -d --name curltale-testdb -e POSTGRES_PASSWORD=dev -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.7-pg18-bookworm
 export TEST_DATABASE_URL=postgresql://postgres:dev@127.0.0.1:55432/postgres
 cd backend && ../.venv/bin/python -m pytest -q tests          # creates and drops its own throwaway databases
 cd frontend && npm ci && npx vite build

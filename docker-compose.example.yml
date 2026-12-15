@@ -6,7 +6,9 @@
 # CLIENT_IP_HEADER / TRUSTED_PROXIES in .env. Optional services (worker, browser service, S3 bucket, demo databases): the other docker-compose.*.yml files, see README "Optional services".
 services:
   db:
-    image: pgvector/pgvector:0.8.7-pg16-bookworm   # pinned: pgvector 0.8.7 on PostgreSQL 16 (bump deliberately)
+    # Pinned: pgvector 0.8.7 on PostgreSQL 18 (bump deliberately). An installation that runs PostgreSQL 16 moves its data first,
+    # it is not enough to change the image: PostgreSQL 18 does not read the files of 16 (https://kb.curltale.com/admin/operations/#moving-to-postgresql-18).
+    image: pgvector/pgvector:0.8.7-pg18-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_DB: studio
@@ -14,7 +16,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}   # read by db/init to create the app's own account
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - db_data:/var/lib/postgresql                           # PostgreSQL 18 images keep the data in a folder per version (16: /var/lib/postgresql/data)
       - ./db/init:/docker-entrypoint-initdb.d:ro               # first start only: app account, extension, ownership
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U studio -d studio"]

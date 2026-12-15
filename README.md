@@ -62,7 +62,7 @@ claude mcp add --transport http curltale https://<your-host>/mcp --header "Autho
 
 | Path | What it is |
 |---|---|
-| `docker-compose.example.yml` | The two core services: `db` (PostgreSQL 16 with pgvector) and `app`. |
+| `docker-compose.example.yml` | The two core services: `db` (PostgreSQL 18 with pgvector) and `app`. |
 | `docker-compose.worker.yml`, `docker-compose.fetcher.yml`, `docker-compose.converter.yml`, `docker-compose.storage.yml`, `docker-compose.demo.yml` | Optional services, added with `-f`: a worker, a browser service for JavaScript pages, a document converter for Office diagrams, an S3 bucket, demo databases. See [Optional services](https://kb.curltale.com/admin/optional/). |
 | `.env.example` | Every setting, marked required or optional. The [settings reference](https://kb.curltale.com/admin/settings/) explains each. |
 | `backend/` | The FastAPI app (`backend/studio/`) and its tests. |
@@ -79,7 +79,7 @@ The app runs as a non-root user with its own non-superuser database account. Eve
 
 ```sh
 python -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r backend/requirements.lock && .venv/bin/pip install -r backend/requirements-dev.txt
-docker run -d --name curltale-testdb -e POSTGRES_PASSWORD=dev -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.7-pg16-bookworm
+docker run -d --name curltale-testdb -e POSTGRES_PASSWORD=dev -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.7-pg18-bookworm
 export TEST_DATABASE_URL=postgresql://postgres:dev@127.0.0.1:55432/postgres
 cd backend && ../.venv/bin/python -m pytest -q tests      # creates and drops its own databases; never calls an AI model
 cd frontend && npm ci && npx vite build                   # the UI
