@@ -10,7 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import access, activity, alfred, auth, clientinfo, config, ratelimit, connectors, reverse, databuild, datastore, db, editing, embeddings, graph, indexer, ontology as O, search as S, tools, versions, settings
+from . import access, activity, alfred, auth, clientinfo, config, ratelimit, origin, connectors, reverse, databuild, datastore, db, editing, embeddings, graph, indexer, ontology as O, search as S, tools, versions, settings
 from . import mcp_server
 from .mcp_server import mcp
 from . import conformance, llm
@@ -70,6 +70,13 @@ app = FastAPI(title='Curltale AI', lifespan=lifespan)
 from .library.api import router as library_router
 app.include_router(library_router)
 app.router.routes.extend(mcp_server.http_routes())             # the /mcp route; each request carries its caller's instructions
+
+
+@app.middleware('http')
+async def own_pages_only(request: Request, call_next):
+    if not origin.allowed(request):
+        return JSONResponse({'detail': 'this request does not come from the app itself'}, status_code=403)
+    return await call_next(request)
 
 
 @app.middleware('http')
@@ -295,7 +302,7 @@ def diff(a: int, b: int, u=Depends(auth.current_user)):
 
 @app.get('/api/audit')
 def audit(version: int | None = None, u=Depends(auth.current_user)):
-    return versions.audit(version)
+    return versions.audit(version, everything=u['role'] == 'admin')
 
 
 class DraftBody(BaseModel):
@@ -692,7 +699,7 @@ def set_user_ent(username: str, body: EntBody, u=Depends(auth.admin_user)):
 
 
 @app.get('/api/admin/questions')
-def questions(u=Depends(auth.current_user)):
+def questions(u=Depends(auth.admin_user)):
     with db.conn() as c:
         return c.execute('SELECT at,source,question FROM question_log WHERE answered=false ORDER BY id DESC LIMIT 100').fetchall()
 

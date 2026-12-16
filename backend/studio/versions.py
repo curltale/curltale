@@ -79,12 +79,13 @@ def diff(a, b):
     return res
 
 
-def audit(vid=None, limit=200):
+def audit(vid=None, limit=200, everything=False):
+    """Changes to the model, newest first. Without `everything` (administrators) only events that belong to a version of the model."""
     with conn() as c:
         if vid:
             return c.execute('SELECT * FROM audit_log WHERE version_id=%s ORDER BY id DESC LIMIT %s', (vid, limit)).fetchall()
         # Library events name collections and people: they are shown to administrators only (Activity page), never to every signed-in user
-        return c.execute("SELECT * FROM audit_log WHERE coalesce(kind,'') <> 'collection' ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
+        return c.execute("SELECT * FROM audit_log WHERE coalesce(kind,'') <> 'collection' " + ('' if everything else 'AND version_id IS NOT NULL ') + "ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
 
 
 def import_excel(data, user, label=None, replace_draft=False, dry_run=True):

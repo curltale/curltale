@@ -7,7 +7,7 @@ import { Danger } from './AdminPage.jsx'
 
 // Settings > Maintenance: the search index, questions nobody could answer, and starting the ontology from zero.
 export default function Maintenance() {
-  const { status } = useStudio()
+  const { status, refresh } = useStudio()
   const admin = true                                   // this page is only reachable by admins (Settings)
   const [qs, setQs] = useState([]), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false)
   useEffect(() => { api.get('/api/admin/questions').then(setQs).catch(() => {}) }, [])
