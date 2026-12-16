@@ -30,7 +30,7 @@ def _admin_url():
     for l in (env.read_text().splitlines() if env.exists() else []):
         if l.startswith('DB_PASSWORD='):
             return f"postgresql://studio:{l.split('=', 1)[1]}@127.0.0.1:5433/studio"
-    raise RuntimeError('set TEST_DATABASE_URL to a PostgreSQL superuser URL on a server with pgvector (see README, Development)')
+    raise RuntimeError('set TEST_DATABASE_URL to a PostgreSQL superuser URL on a server with pgvector (see CONTRIBUTING.md)')
 
 
 # Point everything at a throwaway database BEFORE any studio module is imported (test modules import studio at collection time).

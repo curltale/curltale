@@ -1,96 +1,140 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="frontend/public/curltale-logo-light.png"><img src="frontend/public/curltale-logo-dark.png" alt="Curltale AI" height="120"></picture></p>
+<h1 align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/images/banner-phone.webp">
+    <img src="docs/images/banner.webp" alt="Curltale AI: give AI agents your business context">
+  </picture>
+</h1>
 
-# Curltale AI
+<p align="center">
+  Curltale holds what your data means and what your documents say.<br>
+  Your agents ask it first, and answer with proof.
+</p>
 
-**A hippocampus for AI agents: it grounds them in an ontology of your business data and a knowledge base of verified facts, so they know what your data means and what is true.**
+<p align="center">
+  <a href="https://curltale.com">Website</a> &nbsp;&nbsp;
+  <a href="https://kb.curltale.com">Documentation</a> &nbsp;&nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp;&nbsp;
+  <a href="#try-it-without-installing">Try it without installing</a> &nbsp;&nbsp;
+  <a href="https://curltale.com/blog/">Blog</a>
+</p>
 
-The hippocampus is the part of the brain that turns experience into lasting, connected memory. Its name is Greek for seahorse, because of its curled shape. Curltale does that job for what your organisation knows: it takes your data and your documents and turns them into knowledge an agent can rely on, with proof.
+## Your AI knows SQL. Does it know what "active customer" means?
 
-It has two halves that share one login, one settings page, one activity log, one MCP endpoint and one built-in assistant, **Alfred**:
+It can read your tables. It can't see which status counts as active, which join doubles a total, or that the refund policy changed last week. That is spread over databases, documents and people's heads, so it guesses.
 
-- **The ontology** is a governed model of your data: entities, fields, relationships, and the words people use ("open", "active", "unpaid") as exact conditions. It is versioned, reviewed and published like code, and it turns a question in plain language into one correct, read-only SQL statement on your own database, under the same access rules every time.
-- **The knowledge library** is what people know about the business, kept in documents, web pages and heads. Files, pages and interviews become cited, reviewable topic pages in isolated **collections**, each with its own access. Screenshots, diagrams and charts are read too: described where they sit, and kept with their document. Every fact carries its exact quote and the source it came from. Topics can point at model entities ("this policy governs Invoice"), but the model never contains document content.
+Curltale is the open-source context layer that puts it in one place: an **ontology** of what your data means and a **knowledge base** of verified facts. Agents query both through one MCP server, and people can check every answer.
 
-Agents reach both through an MCP server with eighteen read-only tools, and short instructions plus **skills**: longer methods an agent loads only when a question needs one (dig deeper in the documents, follow connections, apply a documented rule to the data). People reach both through the app and Alfred, which uses the same instructions and skills.
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/images/answer-phone-still.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/answer-still.webp">
+  <source media="(max-width: 600px)" srcset="docs/images/answer-phone.webp">
+  <img src="docs/images/answer.webp" alt="Which active customers with an overdue invoice qualify for a payment extension? The ontology says what active means, the policy gives the conditions, one read-only query finds the customers: four qualify. Open billing disputes still need a check, because they are not in the data.">
+</picture>
 
-It runs on your infrastructure: two containers to start (the app and PostgreSQL), plus optional ones when you need them. Your data stays in your database; Curltale reads it read-only, on demand. Open source, MIT.
-
-## Documentation
-
-Everything is at **[kb.curltale.com](https://kb.curltale.com)**. Good places to start:
-
-| You want to... | Read |
-|---|---|
-| Get from nothing to a working system | [Your first hour](https://kb.curltale.com/start/first-hour/) |
-| Install it | [Install](https://kb.curltale.com/start/install/) |
-| Describe your data | [The model](https://kb.curltale.com/ontology/model/), [the Excel template](https://kb.curltale.com/ontology/excel/), [connectors](https://kb.curltale.com/ontology/connectors/) |
-| Add documents and knowledge | [The knowledge library](https://kb.curltale.com/library/overview/) |
-| Connect an agent | [Connect an agent](https://kb.curltale.com/agents/connect/), [the tools](https://kb.curltale.com/agents/tools/) |
-| Manage users, access and settings | [Users, roles and access](https://kb.curltale.com/admin/users/), [switches and settings](https://kb.curltale.com/admin/settings/) |
-| Fix a problem | [Troubleshooting](https://kb.curltale.com/help/troubleshooting/) |
-| Understand it as a decision maker | [Curltale AI in plain words](https://kb.curltale.com/business/) |
-
-## Ask the docs from your agent
-
-The documentation also runs on Curltale AI itself, as a public, read-only MCP server: no data, nothing to sign up for. Connect your agent and ask it how to install, model and run Curltale:
-
-```sh
-claude mcp add --transport http curltale-docs https://mcp.curltale.com/mcp --header "Authorization: Bearer <public-token>"
-```
-
-The public token and a ready prompt for your agent are on [Ask the Curltale docs from your agent](https://kb.curltale.com/agents/docs-mcp/).
+<sub>A question our demo answered, shortened. Company names and data are made up.</sub>
 
 ## Quick start
 
-You need Docker with Compose v2 and about 2 GB of memory for the app (the embedding model runs inside it). An AI endpoint (an OpenRouter key, or any OpenAI-compatible server) is optional, but Alfred and most of the library's writing and checking need it.
+You need Docker with Compose v2 and about 2 GB of memory for the app.
 
 ```sh
+git clone https://github.com/curltale/curltale.git
+cd curltale
 cp docker-compose.example.yml docker-compose.yml
-cp .env.example .env          # fill in the REQUIRED values (openssl rand -hex 32 for secrets)
-docker compose up -d
+cp .env.example .env          # fill in the REQUIRED values
+docker compose up -d          # the first start builds the image
 ```
 
-Open `http://localhost:8080` and sign in with `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD`. Then follow [Your first hour](https://kb.curltale.com/start/first-hour/): connect an AI endpoint, describe your data (a [sample workbook](https://kb.curltale.com/downloads/curltale-sample-model.xlsx) is there if you have none), publish, and ask Alfred a question.
+Open `http://localhost:8080` and follow [Your first hour](https://kb.curltale.com/start/first-hour/). No database at hand? Load the [sample ontology](https://kb.curltale.com/downloads/curltale-sample-model.xlsx) and let Curltale generate demo data for it.
 
-Connect an agent with a token from **Users & access > Tokens & MCP**, for example with Claude Code:
+Alfred, the built-in assistant, and the writing and checking of documents need an AI model: any OpenAI-compatible one, hosted or your own.
+
+## Try it without installing
+
+Our documentation runs on Curltale. Connect your agent to it, with no account:
 
 ```sh
-claude mcp add --transport http curltale https://<your-host>/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http curltale-docs https://mcp.curltale.com/mcp \
+  --header "Authorization: Bearer <public-token>"
 ```
 
-## What is in this repository
+Copy the command with the current token from [this page](https://kb.curltale.com/agents/docs-mcp/), then ask: *What happens when two documents disagree?*
 
-| Path | What it is |
+## How it works
+
+### Say what your data means
+
+Describe a customer, an invoice or an open order once, from a spreadsheet or from your own database. Your agent then knows which customers count as active, how tables join, and which columns are off limits.
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/definition-phone.webp">
+  <img src="docs/images/definition.webp" alt="The Customer entity: what it is, its key, its other names and what not to confuse it with">
+</picture>
+
+### Turn documents into facts
+
+Add your policies and procedures. Curltale writes a clear page for each subject and checks it against the original. Every fact keeps the exact sentence it came from, right beside it.
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/facts-phone.webp">
+  <img src="docs/images/facts.webp" alt="A page about payment extensions, with one of its facts and the exact quote beside it">
+</picture>
+
+### Stay current
+
+A new price list arrives. Curltale finds the pages that still show the old price and corrects them. When it is not sure, it shows you both versions and waits for your decision.
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/change-phone.webp">
+  <img src="docs/images/change.webp" alt="The same page twice: published now with a basic service at 64 EUR, and as it would become, at 71 EUR from 19 January 2026">
+</picture>
+
+### See how it all connects
+
+Customers, invoices and complaints are linked, and so are the documents about them. That is how a rule written in a policy can be applied to your real data.
+
+<p align="center"><img src="docs/images/graph.webp" width="640" alt="A graph of business entities, such as customer, subscription, invoice and payment, and the links between them"></p>
+
+## Connect your agent
+
+Create a token in **Users & access > Tokens & MCP**, then, for example with Claude Code:
+
+```sh
+claude mcp add --transport http curltale https://<your-host>/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+Any MCP client that supports streamable HTTP and a bearer header works the same way. Agents get [eighteen read-only tools](https://kb.curltale.com/agents/tools/).
+
+## How it fits together
+
+<p>
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/images/layers-phone.webp">
+    <img src="docs/images/layers.webp" alt="Documents and data at the base, the context layer in the middle, AI agents and people on top">
+  </picture>
+</p>
+
+- **Your data stays put.** PostgreSQL, MySQL, MariaDB, ClickHouse, SQLite and DuckDB are read on demand and never changed.
+- **You run it.** Two containers to start, on your own servers. Embeddings are computed locally by default.
+- **Everyone sees only their part.** Access is set column by column for data and collection by collection for documents.
+
+More in [Concepts](https://kb.curltale.com/start/concepts/) and [Operations and security](https://kb.curltale.com/admin/operations/). What it doesn't do yet is in [Limits](https://kb.curltale.com/reference/limits/).
+
+## Documentation
+
+| You want to | Read |
 |---|---|
-| `docker-compose.example.yml` | The two core services: `db` (PostgreSQL 18 with pgvector) and `app`. |
-| `docker-compose.worker.yml`, `docker-compose.fetcher.yml`, `docker-compose.converter.yml`, `docker-compose.storage.yml`, `docker-compose.demo.yml` | Optional services, added with `-f`: a worker, a browser service for JavaScript pages, a document converter for Office diagrams, an S3 bucket, demo databases. See [Optional services](https://kb.curltale.com/admin/optional/). |
-| `.env.example` | Every setting, marked required or optional. The [settings reference](https://kb.curltale.com/admin/settings/) explains each. |
-| `backend/` | The FastAPI app (`backend/studio/`) and its tests. |
-| `frontend/` | The React UI. |
-| `db/init/` | Runs once on a new database: creates the app's own non-superuser account and the vector extension. |
-| `docs/` | Design notes (`design.md`) and third-party licences (`licences.md`). |
-| `scripts/audit.sh` | Vulnerability scan of the locked Python packages and the frontend's runtime packages. |
+| Describe your data | [The ontology](https://kb.curltale.com/ontology/model/) |
+| Add documents | [The knowledge base](https://kb.curltale.com/library/overview/) |
+| Compare it with other tools | [How it compares](https://kb.curltale.com/start/compare/) |
+| Decide if it fits your organisation | [Adopting Curltale AI](https://kb.curltale.com/start/adopting/) |
+| Fix a problem | [Troubleshooting](https://kb.curltale.com/help/troubleshooting/) |
 
-## Security
+## Contributing
 
-The app runs as a non-root user with its own non-superuser database account. Every data query is parsed, checked against the caller's rights and rebuilt by the server before it runs; restricted columns never leave the database without an explicit grant, and personal ones are hashed. Library access is decided collection by collection. The full model is in [Operations and security](https://kb.curltale.com/admin/operations/). To report a vulnerability, see [SECURITY.md](SECURITY.md).
-
-## Development
-
-```sh
-python -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r backend/requirements.lock && .venv/bin/pip install -r backend/requirements-dev.txt
-docker run -d --name curltale-testdb -e POSTGRES_PASSWORD=dev -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.7-pg18-bookworm
-export TEST_DATABASE_URL=postgresql://postgres:dev@127.0.0.1:55432/postgres
-cd backend && ../.venv/bin/python -m pytest -q tests      # creates and drops its own databases; never calls an AI model
-cd frontend && npm ci && npx vite build                   # the UI
-```
-
-CI runs the suite at two embedding sizes, builds the UI and both images, and audits the dependencies. See [CONTRIBUTING.md](CONTRIBUTING.md) and [Development](https://kb.curltale.com/reference/development/) in the documentation.
-
-## Why Curltale?
-
-The hippocampus is the part of the brain that turns experience into lasting, connected memory. It is named for the seahorse, because of its curled shape, and its other old name, *Cornu Ammonis*, means "Ammon's horn", a ram's horn. Curltale does that job for what your organisation knows: it holds on to your ontology and your verified facts, and turns your data and documents into a tale an agent can tell again, with proof. The seahorse is also our picture of holding on: it wraps its tail around something steady so the current cannot carry it away.
+Issues and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md), which also has the development setup. The [roadmap](docs/roadmap.md) says where we are going, and [SECURITY.md](SECURITY.md) how to report a vulnerability.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). And [why a seahorse?](https://curltale.com/about/)

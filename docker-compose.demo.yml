@@ -1,6 +1,6 @@
 # Optional example: demo databases for trying the connectors (the same synthetic data in PostgreSQL, MariaDB and ClickHouse). Internal network only.
 #   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d      (or copy these services into your docker-compose.yml)
-# then load them from the app container: python -m studio.synth.export ... (see README "Demo databases").
+# then load them from the app container: python -m studio.synth.export ... (see https://kb.curltale.com/ontology/search-demo/).
 services:
   sampledb:
     image: postgres:18.7

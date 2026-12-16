@@ -1,9 +1,9 @@
 # Curltale AI: the example compose file. To install:
 #   cp docker-compose.example.yml docker-compose.yml     # then adapt it to your server (proxy, networks, names) if needed
 #   cp .env.example .env                                 # fill in the REQUIRED values
-#   docker compose up -d                                 # open http://localhost:8080 (see README "Install")
+#   docker compose up -d                                 # open http://localhost:8080 (see README "Quick start")
 # Nothing here depends on a particular proxy: put your own in front (nginx, Traefik, a load balancer) and tell the app about it with
-# CLIENT_IP_HEADER / TRUSTED_PROXIES in .env. Optional services (worker, browser service, S3 bucket, demo databases): the other docker-compose.*.yml files, see README "Optional services".
+# CLIENT_IP_HEADER / TRUSTED_PROXIES in .env. Optional services (worker, browser service, S3 bucket, demo databases): the other docker-compose.*.yml files, see https://kb.curltale.com/admin/optional/.
 services:
   db:
     # Pinned: pgvector 0.8.7 on PostgreSQL 18 (bump deliberately). An installation that runs PostgreSQL 16 moves its data first,

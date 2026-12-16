@@ -1,5 +1,5 @@
 # build context: this folder (docker-compose.yml: build: .)
-# base images pinned to exact versions (bump deliberately, then run: npm audit / pip-audit, see README)
+# base images pinned to exact versions (bump deliberately, then run scripts/audit.sh)
 FROM node:24.22.1-slim AS ui
 WORKDIR /ui
 COPY frontend/package.json frontend/package-lock.json ./
