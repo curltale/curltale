@@ -4,10 +4,32 @@ All notable changes are listed here. The project follows semantic versioning; be
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+When a new document changes a fact, every topic that states it follows, not only the topic the document is about, and pages are changed with edits instead of being written again.
+
+### Added
+- **The same fact on other topics.** Before a document's topics are written, each new fact, and each fact it replaces, is compared with what the other topics of the collection say. A quick look finds the pages that may state it differently, a second reading of each page confirms it and gives the exact edits, and the documents' dates decide which value is current. A correction that is certain is published and cites the new document; one that is not waits in **Review** with both statements. Facts that name a setting, a product number or another code are compared with the other passages that name it.
+- **`devtools/topicbench.py`** measures whether documents end up on the right topics and whether replaced facts leave every page, on a small fictional company (`evals/fernhollow`).
+
 ### Changed
+- **Topic pages are changed with edits**, like source pages since 0.6.1: an update replaces, removes or adds after an exact piece of the page, and everything else stays exactly as it was. The same goes for the clean-up after a document is removed. Only a new topic is written whole.
+- **The analyzer searches topics as agents do**, by what their pages say and not only by name, so a document finds the topic it belongs to under another title. A document that gathers several subjects, such as an FAQ or a handbook, updates the topic of each subject instead of becoming a topic itself.
+- **A replaced value must leave the page.** A third check, without an AI model, looks for values a newer document replaced that a new version still states. The writer gets one more attempt, then the change waits in Review.
+- **Probable duplicates** are also found by content: a new topic waits for a person when an existing topic already states at least three quarters of its facts.
+- **Related topics** are described without copying their values, so there is one place to keep current.
+- **Word search follows at once in small collections.** A page is found by its words as soon as it is published in collections of up to 500 passages; larger ones follow within seconds, as before.
 - **PostgreSQL 18.** `docker-compose.example.yml` now pins pgvector 0.8.7 on PostgreSQL 18 (it was 16), and its volume is mounted at `/var/lib/postgresql`, where the PostgreSQL 18 images keep their data. The test suite and the PostgreSQL demo database run on 18 too.
 
+### Security
+- **Requests that change something** are accepted from a browser only when they come from the app's own pages. Scripts, agents and the MCP server are not affected.
+- **Change history:** everyone who signs in sees the history of the ontology; grants, connectors, settings, accounts and the list of questions nobody could answer are shown to administrators only.
+
+### Fixed
+- **Rebuild search index** (Settings > Maintenance) updates the status shown on the page when it finishes.
+
 ### Upgrade
+- **Topics:** existing pages change only when a document that concerns them is added or read again. Each document now takes one more small AI model call, and one for each page that may need a correction. Expect somewhat more changes in Review.
 - **Move your database to PostgreSQL 18**, following [Moving to PostgreSQL 18](https://kb.curltale.com/admin/operations/#moving-to-postgresql-18): a dump and a restore into a new volume, with Curltale stopped meanwhile. Releases are no longer tested on PostgreSQL 16.
 - **Do not change only the image.** PostgreSQL 18 does not read the files of 16: the database refuses to start, and your data is left untouched (put the old image and volume line back).
 - **Demo databases**, if you use them: the PostgreSQL one does not start on its old volume. Delete that volume (`<project>_sampledb_data`) and load the sample data again.
