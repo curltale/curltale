@@ -4,6 +4,16 @@ All notable changes are listed here. The project follows semantic versioning; be
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-16
+
+When a new version of a document drops a statement, the topic pages drop it too.
+
+### Fixed
+- **Statements a new version of a document no longer makes** now leave the topic pages that still cover the subject, not only the list of facts. Each statement of the previous version is first compared with the new one; the clean-up already used when a document is removed then takes out those that are gone, and looks at the page once more before it is published. If the AI model cannot do this, the update waits in **Review**.
+- **A page read while it is being changed** shows the edits made so far, so the writer no longer takes its own edits for failed ones.
+- **A document's own date** is also read from the beginning of the document itself, for when the page written from it leaves that line out. The date decides which of two documents is current.
+- **Fewer updates held without need.** Two versions of the same document are no longer reported as a disagreement between sources, and a value that a corrected sentence keeps is less often taken for an outdated one.
+
 ## [0.7.0] - 2026-12-16
 
 When a new document changes a fact, every topic that states it follows, not only the topic the document is about, and pages are changed with edits instead of being written again.

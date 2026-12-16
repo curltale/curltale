@@ -12,10 +12,12 @@ class Fake:
     """A scripted stand-in for the models: the writer answers from `pages`, the checker from `verdicts`."""
     def __init__(self, verdicts, pages=('# Refunds\n\nYearly plans are refundable within thirty days.',), amended='# Refunds\n\nYearly plans are fully refundable within thirty days of purchase.'):
         self.verdicts, self.pages, self.amended, self.log, self.tool_results = list(verdicts), list(pages), amended, [], []
+        self.date_inputs = []
         self.dates = []                      # the dates documents state for themselves, in the order they are read (none: no date)
 
     def chat(self, messages, role='assistant', **kw):
         if messages[0]['content'].startswith('You read a verified page written from one document'):     # the document's own date
+            self.date_inputs.append(messages[1]['content'])
             return json.dumps({'document_date': self.dates.pop(0) if self.dates else ''})
         self.log.append(('chat', role, messages[0]['content'][:40]))
         p = self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]
@@ -88,6 +90,17 @@ def test_a_page_that_passes_is_approved_and_the_checker_only_sees_its_own_docume
     assert [(c['version'], c['round'], c['verdict']) for c in w['checks']] == [(1, 0, 'PASS')] and w['checks'][0]['tool_calls'] == 2
     seen = ' '.join(f.tool_results)
     assert 'thirty days' in seen and 'canteen' not in seen and 'soup' not in seen                                           # the other document of the same collection is out of reach
+
+
+def test_the_documents_own_date_is_read_even_when_its_page_leaves_the_line_out(client, world, ai):
+    f = ai(Fake([PASS]))
+    f.dates = ['2025-02-03']
+    a = world['a']['id']
+    _as(client, 'ann'); _upload(client, a, 'policy.md', b'Published 3 February 2025 by Customer Care.\n\n' + DOC)
+    _run()
+    assert len(f.date_inputs) == 1 and f.date_inputs[0].startswith('# Refunds') and 'Published 3 February 2025' in f.date_inputs[0]
+    with db.conn() as c:
+        assert c.execute('SELECT doc_date FROM library.source WHERE collection_id=%s', (a,)).fetchone()['doc_date'].isoformat() == '2025-02-03'
 
 
 def test_the_page_is_corrected_until_it_passes_and_every_version_is_kept(client, world, ai):

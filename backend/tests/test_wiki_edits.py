@@ -92,10 +92,23 @@ def test_every_change_of_an_existing_page_uses_the_same_instructions_and_tool(mo
         run_tool('edit_page', {'old_text': '- One fact.', 'new_text': '- One better fact.'})
         return '# T\n\nall else forgotten', 1
     monkeypatch.setattr(llm, 'chat_tools', chat_tools)
-    monkeypatch.setattr(topics, 'current_markdown', lambda tid: page)
     cid, want = '0' * 8 + '-0000-0000-0000-' + '0' * 12, page.replace('One fact', 'One better fact')
     cand = {'title': 'T', 'slug': 't', 'topic_type': 'Topic', 'summary': '', 'aliases': [], 'claims': [], 'links': []}
     assert wiki.amend(lambda n, a: '{}', page, [{'wiki_text': 'One fact.'}]) == want
     assert topics.write_topic_markdown(cid, None, cand, 'One better fact.', page) == want
-    assert topics.surgical_rewrite(cid, None, [{'text': 'One fact.'}]) == want
+    assert topics.surgical_rewrite(cid, page, [{'text': 'One fact.'}]) == want
     assert all(x.endswith(editing.HOW.read_text()) for x in seen) and '{{' not in seen[1]
+
+
+def test_a_page_read_while_it_is_changed_shows_the_edits_so_far(monkeypatch):
+    read = []
+
+    def chat_tools(messages, tools, run_tool, role='assistant', **kw):
+        run_tool('edit_page', {'old_text': 'One fact.', 'new_text': 'One better fact.'})
+        read.extend(json.loads(run_tool('get_topic', {'slug': s})) for s in ('t', 'other'))
+        return 'done', 3
+    monkeypatch.setattr(llm, 'chat_tools', chat_tools)
+    stored = {'t': '# T\n\nOne fact.', 'other': '# Other\n\nOne fact.'}
+    editing.edit(stored['t'], 'task', 'user', [], lambda name, args: json.dumps({'slug': args['slug'], 'markdown': stored[args['slug']], 'facts': [1]}), 'topic_writer')
+    assert read[0]['markdown'] == '# T\n\nOne better fact.' and 'facts' not in read[0]
+    assert read[1]['markdown'] == stored['other'] and read[1]['facts'] == [1]

@@ -240,7 +240,7 @@ _NO_CONFLICT = re.compile(r'\bno (?:real |actual |genuine )?(?:conflict|contradi
 
 def conflict_statements(value):
     """The statements of a reported disagreement as one line, or '' when it is not one: fewer than two different statements, an empty list, or a
-    report that there is no conflict (models sometimes call the tool to say so)."""
+    report that there is no conflict (models sometimes call the tool to say so), or statements of one and the same source."""
     if isinstance(value, str):
         try:
             value = json.loads(value)
@@ -250,6 +250,8 @@ def conflict_statements(value):
         items = [(str(x.get('statement', '')).strip(), str(x.get('source_id') or x.get('source') or '').strip()) if isinstance(x, dict) else (str(x).strip(), '') for x in value]
         items = [(t, src) for t, src in items if len(t) > 3 and not _NO_CONFLICT.search(t)]
         if len({norm(t) for t, _ in items}) < 2:
+            return ''
+        if len({src for _, src in items}) == 1 and re.fullmatch(r'[0-9a-fA-F-]{36}', items[0][1]):   # one document, or its versions: no disagreement between sources
             return ''
         return ' / '.join(f'"{t}"' + (f' `[source: {src}]`' if re.fullmatch(r'[0-9a-fA-F-]{36}', src) else f' ({src})' if src else '') for t, src in items)
     text = str(value or '').strip()
@@ -409,6 +411,7 @@ def normalize(data, markdown, fallback_title='Knowledge Topic'):
 
 
 DATE_PAGE_CHARS = 6000                                  # a document states its own date near its start (title, header, first lines)
+DATE_START_CHARS = 1500                                 # ...and the page written from it may leave such a line out
 
 
 def read_document_date(cid, sid, force=False):
@@ -420,11 +423,13 @@ def read_document_date(cid, sid, force=False):
         return None
     with conn() as c:
         row = c.execute("SELECT doc_date, stats->>'date_read' AS read FROM library.source WHERE id=%s", (sid,)).fetchone()
+        first = c.execute('SELECT text FROM library.source_chunk WHERE source_id=%s ORDER BY idx LIMIT 1', (sid,)).fetchone()
     if not row or (not force and row['read'] == str(ver)):
         return row['doc_date'] if row else None
     try:
         text = llm.chat([{'role': 'system', 'content': (PROMPTS / 'document_date.md').read_text()},
-                         {'role': 'user', 'content': md[:DATE_PAGE_CHARS]}], role='analyzer', max_tokens=200, temperature=0)
+                         {'role': 'user', 'content': md[:DATE_PAGE_CHARS] + (f"\n\n---\n\nHow the document itself begins:\n\n{first['text'][:DATE_START_CHARS]}" if first else '')}],
+                        role='analyzer', max_tokens=200, temperature=0)
         data = wiki._json_object(text)
         day = _iso_date(data.get('document_date')) if isinstance(data, dict) else None
     except Exception:                                                                  # no date is a safe answer: the day it was added counts instead
@@ -484,17 +489,27 @@ def unsupported_text(bad):
     return f"This version states numbers, dates or codes that none of its documents contains: {', '.join(bad)}."
 
 
-def write_checked(cid, sid, topic, source_markdown, existing_markdown, keep, evidence=(), **kw):
+def write_checked(cid, sid, topic, source_markdown, existing_markdown, keep, evidence=(), corrected=(), **kw):
     """write_topic_markdown, then three checks: the page no longer states the values of the facts a newer document replaced, it still states every fact in `keep` (claims {'n', 'text', 'quote'}), and it states no number,
     date or code its evidence lacks. A page that fails either goes to the writer once more with the facts or numbers named, and the better one is kept.
-    `evidence`: more texts its numbers may come from (the held version a person approved). -> (page, the facts it still leaves out, the numbers it
+    `evidence`: more texts its numbers may come from (the held version a person approved). `corrected`: replaced sentences as they read now, whose values stay. -> (page, the facts it still leaves out, the numbers it
     still states without evidence)."""
     from . import crosscheck
     gone = [*(kw.get('replaced') or []), *(kw.get('outdated') or [])]
 
     def stale(page):
-        return crosscheck.still_stated(page, gone, [k['text'] for k in keep or []])
+        return crosscheck.still_stated(page, gone, [*(k['text'] for k in keep or []), *corrected])
     md = write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown, **kw)
+    again = {norm(cl['text']) for cl in topic.get('claims') or []}
+    earlier = [x for x in kw.get('old_claims') or [] if norm(x['text']) not in again]
+    if earlier and existing_markdown:                                                  # what the new version of the document no longer says leaves the page
+        try:
+            md = surgical_rewrite(cid, md, earlier, sid, flags=kw.get('flags'), now_says=source_markdown) or md
+        except Exception as e:
+            if kw.get('strict'):
+                raise WriterFailed(f'the AI model could not check the page against the new version of its document ({type(e).__name__}: {str(e)[:160]})')
+            if kw.get('flags') is not None:                                            # a person looks at it
+                kw['flags'].append({'text': 'The page could not be checked for what the new version of this document no longer says.'})
     lost = unstated(md, keep, cid) if keep else []
     bad = unsupported_numbers(cid, sid, md, source_markdown, existing_markdown, evidence)
     old = stale(md)
@@ -575,15 +590,19 @@ def write_topic_markdown(cid, sid, topic, source_markdown, existing_markdown='',
     return md if md.startswith('#') else _fallback_page(topic, sid)
 
 
-def surgical_rewrite(cid, tid, superseded, current_sid=None, missing_sources=(), flags=None):
+def surgical_rewrite(cid, md, superseded, current_sid=None, missing_sources=(), flags=None, now_says=None, again=True):
     """The surgical rewrite: audit each withdrawn claim against the remaining sources (with tools) and remove or soften only the passages
     nothing else supports. Sources the page still cites but that no longer exist (removed, or replaced by a newer upload) are named, so that what
-    rests only on them goes too. -> the revised page (as it was when all of it is still supported), or None when there is nothing to review."""
-    md = current_markdown(tid)
+    rests only on them goes too. `now_says`: the source itself is still there, in a new version that reads like this. -> the revised page (as it was when all of it is still supported), or None when there is nothing to review."""
+    if now_says and superseded and again:
+        from . import crosscheck
+        superseded = crosscheck.no_longer_said(superseded, now_says)
     if not md or not (superseded or missing_sources):
         return None
     block = '\n'.join(f"- claim: {c['text']}\n  quote: {c.get('quote') or '(no quote)'}" for c in superseded) or '(none)'
     user = f'Current topic page:\n\n{md}\n\n---\n\nClaims that are no longer attributed to any remaining source and must be reviewed:\n\n{block}'
+    if now_says:
+        user += f'\n\n---\n\nThese claims come from the previous version of source {current_sid}. Its new version does not say them, or says them differently:\n\n{now_says}'
     if missing_sources:
         user += ('\n\n---\n\nSources cited on this page that no longer exist (removed, or replaced by a newer upload):\n\n'
                  + '\n'.join(f'- `[source: {s}]`' for s in missing_sources))
@@ -594,6 +613,11 @@ def surgical_rewrite(cid, tid, superseded, current_sid=None, missing_sources=(),
     out = editing.edit(md, (PROMPTS / 'topic_surgical.md').read_text(), user, WRITER_TOOLS, tools, 'topic_writer')
     if flags is not None:
         flags.extend(tools.flags)
+    if now_says and superseded and again:                                              # what the page still says after that gets one more pass
+        gone = crosscheck.no_longer_said(superseded, out)
+        left = [x for x in superseded if not any(x is g for g in gone)]
+        if left:
+            out = surgical_rewrite(cid, out, left, current_sid, flags=flags, now_says=now_says, again=False) or out
     return out
 
 
@@ -630,9 +654,21 @@ def supersede_from_source(c, tid, sid):
     return only
 
 
-def active_claims_from_source(c, tid, sid):
-    return c.execute("SELECT DISTINCT cl.n, cl.text, cs.quote FROM library.claim cl JOIN library.claim_source cs ON cs.claim_id=cl.id AND cs.source_id=%s "
-                     "WHERE cl.topic_id=%s AND cl.status='active' ORDER BY cl.n", (sid, tid)).fetchall()
+def earlier_statements(c, cid, tid, sid, wiki_version, page):
+    """What the version of this source the topic page was written from said, and may no longer say: the claims no other source supports, and, as the
+    claims are only a selection, the other lines of that version whose words are on the page and which the new version does not repeat."""
+    claims = [dict(r) for r in c.execute("SELECT DISTINCT cl.n, cl.text, cs.quote FROM library.claim cl JOIN library.claim_source cs ON cs.claim_id=cl.id AND cs.source_id=%s "
+                     "WHERE cl.topic_id=%s AND cl.status='active' AND cs.wiki_version IS DISTINCT FROM %s "
+                     "AND NOT EXISTS (SELECT 1 FROM library.claim_source o WHERE o.claim_id=cl.id AND o.source_id IS DISTINCT FROM %s) ORDER BY cl.n", (sid, tid, wiki_version, sid)).fetchall()]
+    seen = {r['version']: r['markdown'] for r in c.execute(
+        "SELECT w.version, w.markdown FROM library.wiki_version w WHERE w.source_id=%s AND (w.version=%s OR w.version=(SELECT ts.wiki_version FROM library.topic_source ts "
+        "WHERE ts.topic_id=%s AND ts.source_id=%s))", (sid, wiki_version, tid, sid)).fetchall()}
+    now, quoted = norm(seen.pop(wiki_version, '')), norm('\n'.join(x['quote'] or '' for x in claims))
+    lines = [s.strip() for md in seen.values() for l in md.split('\n') if not l.lstrip().startswith('#') for s in re.split(r'(?<=[.!?])\s+(?=[A-Z])', l) if re.search(r'\w', s)]
+    lines = [{'n': -i, 'text': re.sub(r'^[-*] ', '', l), 'quote': None} for i, l in enumerate(dict.fromkeys(lines), 1)]
+    lines = [l for l in lines if norm(l['text']) not in now and norm(l['text']) not in quoted]
+    absent = {x['n'] for x in unstated(page, lines, cid)}
+    return claims + [l for l in lines if l['n'] not in absent]
 
 
 def insert_claims(c, cid, tid, sid, wiki_version, claims, status='active'):
@@ -786,6 +822,10 @@ def _replace_on(t, cl, d):
             stated.add(norm(whole))
     if not behind:
         t.setdefault('replaced_texts', []).append(d['sentence'])
+        now = d['sentence'] if all(old in d['sentence'] for old, _ in edits) else ''
+        for old, new in edits:
+            now = now.replace(old, new) if now else ''
+        t.setdefault('corrected', []).extend([now] if now else [new for _, new in edits])
         if norm(cl['text']) not in stated:
             t['claims'].append({k: v for k, v in cl.items() if k != 'replaces'})
 
@@ -914,7 +954,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
                 existing_md, is_new, base = '', True, None
             for a in [t['title']] + t['aliases']:
                 c.execute('INSERT INTO library.topic_alias (collection_id,topic_id,alias) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING', (cid, tid, a))
-            old_claims = active_claims_from_source(c, tid, sid) if existing_md else []
+            old_claims = earlier_statements(c, cid, tid, sid, wiki_version, existing_md) if existing_md else []
             keep = kept_claims(c, tid, sid) if existing_md else []                     # what other sources support must still be on the page
         gone_ns = {r['n'] for r in replaced}
         keep = [x for x in keep if x['n'] not in gone_ns]                              # ...except what a newer document replaced
@@ -922,7 +962,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
         known = {norm(x['text']) for x in keep}
         keep += [{'n': None, 'text': cl['text'], 'quote': cl['quote']} for cl in t['claims'] if norm(cl['text']) not in known]
         md, lost, bad = write_checked(cid, sid, {**t, 'slug': slug, 'topic_type': stored_type}, markdown, existing_md, keep,
-                                 old_claims=[dict(x) for x in old_claims] or None, flags=flags, suspect=suspect,
+                                 old_claims=old_claims or None, flags=flags, suspect=suspect, corrected=t.get('corrected') or (),
                                  replaced=[r['text'] for r in replaced] or None, outdated=[o['text'] for o, _ in outdated] or None)
         if flags:                                                                      # the writer found a disagreement the dates do not settle: a person decides
             text = flag_text(flags)
@@ -1005,7 +1045,7 @@ def run(cid, sid, markdown, title, ctx=None, user='system'):
         if old:
             flags = []
             try:
-                out = surgical_rewrite(cid, tid, [dict(x) for x in old], sid, flags=flags)
+                out = surgical_rewrite(cid, current_markdown(tid), [dict(x) for x in old], sid, flags=flags)
             except Exception:
                 out = None
             with conn() as c:
@@ -1172,7 +1212,7 @@ def rewrite(cid, conflict_id, user):
     if not (llm.available() and S.trusted(cid).allow_ai):
         raise WriterUnavailable('writing the page again needs the AI model, and no AI model may be used for this collection')
     tid, sid = k['topic_id'], k['source_id']
-    _, wiki_md = index.approved_wiki(cid, sid)
+    wiki_version, wiki_md = index.approved_wiki(cid, sid)
     if not wiki_md:
         raise WriterFailed('the source of this change no longer has an approved page to write from')
     with conn() as c:
@@ -1181,7 +1221,7 @@ def rewrite(cid, conflict_id, user):
         row = c.execute('SELECT title, topic_type, summary, slug FROM library.topic WHERE id=%s', (tid,)).fetchone()
         current = _published_version(c, tid)
         keep = kept_claims(c, tid, sid)                                                # what the other sources support stays, all of it
-        old_claims = [dict(x) for x in active_claims_from_source(c, tid, sid)] if current else []
+        old_claims = earlier_statements(c, cid, tid, sid, wiki_version, current_markdown(tid)) if current else []
         replaced = [r['text'] for r in c.execute("SELECT cl.text FROM library.claim cl WHERE cl.topic_id=%s AND cl.status='active' AND EXISTS (SELECT 1 FROM library.claim r "
                                                  "WHERE r.replaces=cl.id AND r.status='pending' AND r.topic_id=%s)", (tid, tid)).fetchall()]
     keep += [{'n': p['n'], 'text': p['text'], 'quote': p['quote']} for p in pending]
@@ -1308,7 +1348,7 @@ def revise(cid, tid):
             c.execute('UPDATE library.topic SET needs_revision=false WHERE id=%s', (tid,))
             return 'unchanged'
     flags = []
-    new = surgical_rewrite(cid, tid, sorted((dict(g) for g in gone), key=lambda g: g['n']), missing_sources=missing, flags=flags)
+    new = surgical_rewrite(cid, current_markdown(tid), sorted((dict(g) for g in gone), key=lambda g: g['n']), missing_sources=missing, flags=flags)
     if not new:
         raise RuntimeError('the topic has no published page to revise')
     if flags:                                                                          # a disagreement the dates do not settle: a person decides

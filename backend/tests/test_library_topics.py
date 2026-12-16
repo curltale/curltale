@@ -129,6 +129,7 @@ def test_a_second_source_extends_a_topic_and_reading_a_source_again_keeps_claim_
     t = client.get(f'/api/library/collections/{a}/topics/refund-policy').json()
     assert [c['n'] for c in t['claims']] == [1, 2, 3] and t['version'] == 3
     assert 'Claims from the previous version of this source' in f.writer_inputs[-1]                                       # the writer sees what this source used to say
+    assert not f.surgical_inputs                                                                                          # it says all it said before: nothing to take out
 
 
 def test_removing_a_source_withdraws_what_only_it_supported(client, world, tfake):
@@ -484,6 +485,22 @@ def test_a_replaced_file_updates_its_topics_in_place_and_withdraws_what_it_no_lo
     folder = os.path.join(os.environ['DATA_DIR'], 'library', a, sid)
     assert os.listdir(folder) == ['refunds-2026.md']                                                            # the previous file is gone from storage
     assert client.get(f'/api/library/collections/{a}/sources/{sid}/download/original').content.endswith(b'five working days.')
+
+
+def test_what_a_new_version_of_a_document_no_longer_says_leaves_the_page_of_a_topic_it_still_covers(client, world, tfake):
+    a = world['a']['id']
+    kept, dropped = REFUNDS['claims'][0], REFUNDS['claims'][1]
+    f = tfake([analysis(dict(REFUNDS, links=[])), analysis(dict(REFUNDS, action='update', existing_slug='refund-policy', claims=[kept], links=[]))])
+    _as(client, 'ann'); sid = _upload(client, a, 'refunds.md', DOC).json()['id']
+    _run()
+    url = f'/api/library/collections/{a}/topics/refund-policy'
+    assert dropped['claim_text'] in client.get(url).json()['markdown']
+    assert _replace(client, a, sid, 'refunds.md', DOC + b' Second edition.').status_code == 200
+    _run()
+    told = f.surgical_inputs[-1]
+    assert 'Its new version does not say them, or says them differently:\n\n# Refunds' in told and f"- claim: {dropped['claim_text']}" in told and f"- claim: {kept['claim_text']}" not in told        # only what the new version does not repeat
+    t = client.get(url).json()
+    assert dropped['claim_text'] not in t['markdown'] and kept['claim_text'] in t['markdown'] and [c['text'] for c in t['claims']] == [kept['claim_text']]
 
 
 def test_replacing_is_refused_when_it_would_change_nothing_or_is_not_a_file(client, world, tfake):

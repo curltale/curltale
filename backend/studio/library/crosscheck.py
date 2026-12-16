@@ -125,6 +125,17 @@ def _int(x, key, upto):
     return n if 0 <= n < upto else None
 
 
+def no_longer_said(statements, document):
+    """The statements ({'text'}) of a document's previous version that its new version does not say any more, or says differently. One is still said only
+    when the sentence given for it really is in the document; without an answer about it, it counts as no longer said."""
+    data = _ask('still_said.md', 'Statements:\n' + '\n'.join(f"{i + 1}. {MARK.sub(' ', s['text'])}" for i, s in enumerate(statements)) + f'\n\nNew version:\n\n{document}', 8000) or {}
+    text, said = _squash(document), set()
+    for x in data.get('statements') or []:
+        if isinstance(x, dict) and x.get('verdict') == 'same' and _squash(x.get('sentence')) and _squash(x.get('sentence')) in text:
+            said.add(_int(x, 'statement', len(statements)))
+    return [s for i, s in enumerate(statements) if i not in said]
+
+
 def compare(cid, sid, claims):
     """claims: [{'text', 'quote', 'target', 'was'}] (target: the topic the claim goes to, or None for a new one; was: the fact of it the claim replaces, if any).
     -> {'same': [{'claim', 'topic_id', 'title'}], 'differs': [{'claim', 'topic_id', 'slug', 'title', 'sentence', 'at', 'sure', 'edits': [(old, new)]}]}

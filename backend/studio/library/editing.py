@@ -57,6 +57,14 @@ def edit(page, task, user, tools, run_tool, role, **kw):
     """Have a model change a page: `task` (what to change and why) and the shared instructions (editing.md) are its instructions, `tools` and
     `run_tool` what it may look things up with. -> the changed page; the same page when it made no edit. What it says at the end is not used."""
     editor = PageEditor(page)
+
+    def look(name, args):
+        out = run_tool(name, args)
+        if name == 'get_topic':                                                        # the page being changed: as it is now, not as it is stored
+            found = json.loads(out)
+            if (found.get('markdown') or '').split('\n')[0] == page.split('\n')[0]:
+                return json.dumps({**{k: v for k, v in found.items() if k != 'facts'}, 'markdown': editor.markdown, 'note': 'The page you are changing, with your edits so far.'})
+        return out
     llm.chat_tools([{'role': 'system', 'content': f'{task.rstrip()}\n\n{HOW.read_text()}'}, {'role': 'user', 'content': user}], [*tools, TOOL],
-                   lambda name, args: editor(args) if name == 'edit_page' else run_tool(name, args), role=role, **{'max_rounds': 20, 'max_tokens': 6000, **kw})
+                   lambda name, args: editor(args) if name == 'edit_page' else look(name, args), role=role, **{'max_rounds': 20, 'max_tokens': 6000, **kw})
     return editor.markdown

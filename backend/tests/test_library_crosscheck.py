@@ -260,6 +260,25 @@ def test_a_replaced_value_left_elsewhere_on_the_page_is_noticed(client):
     assert not crosscheck.left_behind('# B\n\nCovered within the first 32 months. It weighs 26 kg and lasts 126 months.\n\n## Sources\n\n- Warranty (26 months)', made)
 
 
+def test_a_value_the_corrected_sentence_keeps_is_not_taken_for_a_replaced_one(models, monkeypatch):
+    """One sentence states two values and only one changed. No fact is known behind it, so the sentence itself is what was replaced."""
+    base(models)
+    with db.conn() as c:
+        c.execute("UPDATE library.claim SET status='superseded' WHERE collection_id=%s AND text=%s", (models.cid, CLUB))
+    models.suspects, models.edits = [('160', 'above 140')], [('other customers need an order above 140 EUR', 'other customers need an order above 160 EUR')]
+    monkeypatch.setattr(topics, 'write_topic_markdown', lambda cid, sid, t, source_md, existing='', **kw:
+                        existing.replace('140', '160') + ''.join(f"\n- {c['text']}" for c in t['claims']))
+    update = topic('Club', claim('The club has a newsletter.'), action='update', existing_slug='club')
+    add(models, NEW, SHIPPING, update)
+    assert not [(k['slug'], k['description']) for k in held(models)] and '95 EUR' in page(models, 'club') and '140 EUR' not in page(models, 'club')
+
+
+def test_a_replaced_value_is_still_noticed_next_to_one_that_stays(client):
+    gone, now = [CLUB], [CLUB.replace('140', '160')]
+    assert crosscheck.still_stated('# C\n\nFree from 95 EUR for members, 160 EUR for others.', gone, now) == []
+    assert crosscheck.still_stated('# C\n\nFree from 95 EUR for members, 140 EUR for others.', gone, now) == ['140 EUR']
+
+
 def test_a_doubt_about_a_topic_the_document_updates_holds_that_update(models):
     base(models)
     before = page(models, 'club')
@@ -304,3 +323,57 @@ def test_every_passage_naming_the_code_of_a_fact_is_compared(models, monkeypatch
     models.suspects, models.edits = [('LOG_SIZE_LIMIT', '8000')], [('| LOG_SIZE_LIMIT | 8000 |', '| LOG_SIZE_LIMIT | 2000 |')]
     add(models, NEW, topic('Notice', claim('The log keeps answers up to a size of 2000 by default (LOG_SIZE_LIMIT is 2000).')))
     assert '| LOG_SIZE_LIMIT | 2000 |' in page(models, 'settings') and '8000' not in ' '.join(facts(models, 'settings'))
+
+
+def test_what_the_previous_version_said_is_reviewed_also_when_no_fact_records_it(models, monkeypatch):
+    """The facts of a topic are a selection: the page may state more of its document than they do."""
+    told = []
+    monkeypatch.setattr(topics, 'surgical_rewrite', lambda cid, md, old, *a, **kw: told.append([x['text'] for x in old]) or md)
+    write = models.write
+    monkeypatch.setattr(topics, 'write_topic_markdown', lambda cid, sid, t, source_md, existing='', **kw:
+                        write(cid, sid, t, source_md, existing, **kw) + ('' if existing else '\n- A parcel over 30 kg needs a pallet.'))
+    with db.conn() as c:
+        sid = c.execute("INSERT INTO library.source (collection_id,name,sha256,storage_key,status,wiki_status,doc_date,stats) VALUES (%s,'s.md','s','x','ready','approved',%s,'{}') RETURNING id", (models.cid, OLD)).fetchone()['id']
+
+    def version(*lines):
+        text = '# Shipping\n\n' + '\n'.join(f'- {l}' for l in lines)
+        ver = wiki.save_version(models.cid, sid, text, 'written')
+        with db.conn() as c:
+            c.execute("UPDATE library.source SET stats=jsonb_build_object('date_read', %s::text) WHERE id=%s", (str(ver), sid))
+        return text
+    free, pallet, depot = 'Orders above 140 EUR ship free.', 'A parcel over 30 kg needs a pallet.', 'Our depot moved to Utrecht.'
+    again(models, sid, version(free, pallet, depot), topic('Shipping', claim(free)))
+    assert pallet in page(models, 'shipping') and facts(models, 'shipping') == [free]
+    again(models, sid, version(free, depot), topic('Shipping', claim(free), action='update', existing_slug='shipping'))
+    assert told == [[pallet]]                                                            # not what is repeated, nor what the page never said
+
+
+def test_a_statement_is_still_said_only_when_its_sentence_is_in_the_new_version(monkeypatch):
+    statements = [{'text': t} for t in ('Returns within 45 days.', 'Sale items are excluded.', 'Open daily.', 'Closed on Sundays.')]
+    answer = {'statements': [{'statement': 1, 'sentence': 'You have 45 days to return it.', 'verdict': 'same'}, {'statement': 2, 'sentence': 'Sale items are never taken back.', 'verdict': 'same'},
+                             {'statement': 3, 'sentence': 'We open on weekdays.', 'verdict': 'changed'}]}
+    monkeypatch.setattr(llm, 'chat', lambda *a, **kw: json.dumps(answer))
+    document = '# Returns\n\nYou have **45 days** to return it.\n\nWe open on weekdays.'
+    assert [s['text'] for s in crosscheck.no_longer_said(statements, document)] == ['Sale items are excluded.', 'Open daily.', 'Closed on Sundays.']    # invented, changed, no answer
+    monkeypatch.setattr(llm, 'chat', lambda *a, **kw: 'no idea')
+    assert crosscheck.no_longer_said(statements, document) == statements
+
+
+def test_what_the_page_still_says_gets_one_more_pass(monkeypatch):
+    said = {'doc': 'Returns within 45 days.', 'told': []}
+    monkeypatch.setattr(crosscheck, 'no_longer_said', lambda st, text: [s for s in st if s['text'] not in text])
+
+    def edit(md, task, user, *a, **kw):
+        said['told'].append(user.split('must be reviewed:')[1].split('---')[0])
+        return md.replace('A gone. ' if len(said['told']) == 1 else 'B gone. ', '')
+    monkeypatch.setattr(topics.editing, 'edit', edit)
+    page = '# T\n\nReturns within 45 days. A gone. B gone. '
+    st = [{'text': t} for t in ('Returns within 45 days.', 'A gone.', 'B gone.')]
+    out = topics.surgical_rewrite('0' * 8 + '-0000-0000-0000-' + '0' * 12, page, st, None, now_says=said['doc'])
+    assert 'gone' not in out and len(said['told']) == 2 and 'Returns' not in said['told'][0] and 'A gone' not in said['told'][1]
+
+
+def test_two_statements_of_one_source_are_no_disagreement_between_sources():
+    a, b = '1' * 8 + '-0000-0000-0000-' + '0' * 12, '2' * 8 + '-0000-0000-0000-' + '0' * 12
+    two = lambda x, y: topics.conflict_statements([{'statement': 'Returns within 37 days.', 'source_id': x}, {'statement': 'Returns within 45 days.', 'source_id': y}])
+    assert two(a, a) == '' and two(a, b)
