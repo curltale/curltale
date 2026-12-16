@@ -48,7 +48,8 @@ class TopicFake(Fake):
                     run_tool('flag_conflict', self.surgical_flag)
                 gone = re.findall(r'- claim: (.+)', user)
                 gone += [f'[source: {m}]' for m in re.findall(r'^- `\[source: ([0-9a-f-]{36})\]`$', user.split('no longer exist', 1)[1], re.M)] if 'no longer exist' in user else []
-                return self.surgical_preamble + '\n'.join(l for l in page.splitlines() if not any(g in l for g in gone)), 0
+                run_tool('edit_page', {'old_text': page, 'new_text': '\n'.join(l for l in page.splitlines() if not any(g in l for g in gone))})
+                return self.surgical_preamble + 'done', 1
             self.writer_inputs.append(user)
             for name, args in self.writer_tools:
                 self.writer_tool_results.append(json.loads(run_tool(name, args)))
@@ -65,7 +66,11 @@ class TopicFake(Fake):
             old = user.split('Existing topic page (enrich and amend this', 1)[1].split('\n\n', 1)[1].split('\n\n---', 1)[0] if 'Existing topic page' in user else ''
             keep = [l for l in old.splitlines() if l.startswith('- ')]
             facts = [f"- {c['claim_text']} `[source: {sid}]`" for c in cand['claims']]
-            return f"Sure!\n\n# {cand['title']}\n\n## Key Facts\n\n" + '\n'.join(dict.fromkeys(keep + facts)) + f"\n\n## Sources\n\n- `[source: {sid}]`\n", 0
+            new = f"# {cand['title']}\n\n## Key Facts\n\n" + '\n'.join(dict.fromkeys(keep + facts)) + f"\n\n## Sources\n\n- `[source: {sid}]`\n"
+            if old:                                                                             # a page that exists is edited, not returned
+                assert json.loads(run_tool('edit_page', {'old_text': old, 'new_text': new}))['ok']
+                return 'done', 1
+            return f'Sure!\n\n{new}', 0
         return super().chat_tools(messages, tools, run_tool, role, **kw)
 
 

@@ -23,6 +23,7 @@ from ..db import conn
 K1, B = 1.2, 0.75
 COMMON = 0.5                     # a word in more than half the passages does not select candidates (it still scores) when rarer words exist
 REBUILD_AFTER_WRITE, REBUILD_ANYWAY = 5, 600          # seconds
+SMALL = 500                                           # passages: so few are counted again at once after a write (the analyzer searches between two writes)
 TABLES = {'topic': 'library.topic_chunk', 'wiki': 'library.wiki_chunk', 'source': 'library.source_chunk'}
 
 # the passages that are searched, per layer: the chunk table is aliased x; one %s for the collection id
@@ -104,7 +105,7 @@ def stats(c, cid, layer):
     """(passages, average length) of a layer, rebuilding the statistics when they are due. Two searches never rebuild at once: the second uses
     the statistics as they are."""
     r = c.execute('SELECT n, avg_len, dirty, extract(epoch FROM now() - built_at) AS age FROM library.word_stat WHERE collection_id=%s AND layer=%s', (cid, layer)).fetchone()
-    due = r is None or (r['dirty'] and r['age'] > REBUILD_AFTER_WRITE) or r['age'] > REBUILD_ANYWAY
+    due = r is None or (r['dirty'] and (r['n'] < SMALL or r['age'] > REBUILD_AFTER_WRITE)) or r['age'] > REBUILD_ANYWAY
     if due and c.execute('SELECT pg_try_advisory_xact_lock(hashtext(%s))', (f'words:{cid}:{layer}',)).fetchone()['pg_try_advisory_xact_lock']:
         _rebuild(c, cid, layer)
         r = c.execute('SELECT n, avg_len FROM library.word_stat WHERE collection_id=%s AND layer=%s', (cid, layer)).fetchone()

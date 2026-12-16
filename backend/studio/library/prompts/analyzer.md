@@ -9,8 +9,9 @@ embedded in it.
 You have two tools available before you produce your final answer:
 
 **search_topics(query, limit)**
-Semantic search over existing topic pages. Returns slug, title, topic_type,
-summary, and a similarity score. Call this for each candidate topic you identify.
+Search the existing topic pages by what they say and by name. Returns slug,
+title, topic_type, summary, and the section and passage that matches best. Call
+this for each candidate topic you identify.
 
 **get_topic(slug)**
 Fetch the full current Markdown content of an existing topic page, with its
@@ -26,8 +27,9 @@ update it, complement it, or create a new topic.
 2. For each candidate topic, call search_topics to find any existing topics that
    may overlap. Use descriptive queries (e.g. "HR automation use cases", not
    just "HR").
-3. If a search result looks like a likely match (score > 0.80 or title clearly
-   overlaps), call get_topic to read the full page.
+3. If a search result looks like a likely match (its title, summary or passage
+   covers your candidate's subject, whatever name it uses), call get_topic to
+   read the full page.
 4. Decide an action for each candidate:
    - **create** — no existing topic covers this subject; create a new page.
    - **update** — an existing topic covers the same subject; the new source
@@ -130,6 +132,12 @@ it), `governs` (a rule or policy that applies to it) or `uses` (concerns it as a
   the other. Set replaces_fact on each claim that states one of the topic's
   facts differently; the documents' dates then decide which value is current,
   and an older edition's values are kept as history, not on the page.
+- A document that gathers several subjects (an FAQ, a handbook, a newsletter,
+  meeting notes) is not a topic itself: what it says about each subject goes to
+  the topic of that subject.
+- One topic per subject, not one per detail of it: the sizes, colours and care
+  of a product belong to the product's topic. When an existing topic covers the
+  wider subject, update it rather than creating a topic for the detail.
 - A topic's title names its subject, without an edition, version or year
   ("Plans and prices", not "Price list 2025"), unless the subject itself is
   that period (an annual report, a release).

@@ -9,10 +9,10 @@ evidence. Be factual, compact, and citation-oriented.
 
 **Existing page (amend/enrich):** the existing page appears above the source
 evidence, separated by `---`. Preserve every cited fact that the new evidence
-does not supersede. Add new facts, expand thin sections, correct outdated
-claims, and update the Sources section. Do not discard content without a reason
-grounded in the new evidence. Do not rewrite well-cited sections that are still
-accurate.
+does not supersede. State each claim of the topic candidate that the page does
+not state yet, expand thin sections, correct outdated statements, and add the
+source to the Sources section. Do not discard content without a reason grounded
+in the new evidence, and leave sections that are still accurate as they are.
 
 Before writing, use the available tools to gather the context you need:
 
@@ -29,7 +29,7 @@ Before writing, use the available tools to gather the context you need:
 Use tools before you write — not to stall, but to write better. Fetch what you
 need, then produce the page.
 
-Output only Markdown.
+{{output}}
 
 Required structure (use the type template below if provided, otherwise the default):
 
@@ -74,6 +74,10 @@ Rules:
   so they render as inline code); do not fabricate external URLs.
 - Keep the page useful for agents traversing knowledge: define the topic, list
   key facts, and name related concepts.
+- A value is kept in one place. When you describe a related topic, say what it
+  covers and how the two connect ("sets the notice period for both plans"), not
+  the numbers, prices or periods it states: the reader finds the current ones
+  there, and a copy goes out of date.
 - When amending: only change what the new evidence justifies. A quiet update
   that adds two facts is better than a rewrite that loses ten.
 

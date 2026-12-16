@@ -1,0 +1,40 @@
+# What should happen when docs/ are added one by one, in file order (devtools/topicbench.py). Every company, price and rule here is made up.
+# Values are written so that each is recognisable on a page by itself: no judge is needed.
+
+# A sentence that gives an old value and names this year says where the value comes from: it does not pass as current.
+past: '2024'
+
+# One subject spread over documents that name it differently: its facts belong on ONE topic.
+#   first / then   patterns of facts only that document states
+same_subject:
+  - {id: returns-faq, how: 'another name, inside a broader document', first: ['12 ?(percent|%)', '6\.40', '4 working days'], then: ['9 days', 'size exchange|exchange per order', 'gift card']}
+  - {id: workshop-faq, how: 'another name, inside a broader document', first: ['189 ?EUR|EUR ?189|€ ?189', '2\.15', '8 working days'], then: ['5 EUR per day|EUR 5 per day|€ ?5 per day|5 EUR/day', 'punctures?', 'loan bike']}
+  - {id: warranty-onboarding, how: hidden in a document about something else, first: ['WR-58', '11 years', 'wear parts'], then: ['3 photos|three photos', 'bottom bracket', '48 hours']}
+  - {id: shipping-delivery, how: another title, first: ['7\.90', '39 ?EUR|EUR ?39|€ ?39', 'Luxembourg'], then: ['FHX', '10 days', '320 ?EUR|EUR ?320|€ ?320']}
+
+# Alike, but not the same: these must stay on different topics.
+different_subjects:
+  - {id: team-plan-roles, a: ['8 riders', '43 ?EUR|EUR ?43|€ ?43', '36 months'], b: ['signs? off the till', 'at most 4|up to 4|maximum of 4', '21 days']}
+  - {id: warranty-battery-care, a: ['WR-58', '11 years'], b: ['60 ?(percent|%)', '4\.5 hours', '700']}
+  - {id: returns-resellers, a: ['6\.40', '4 working days'], b: ['1,800', '18 ?(percent|%)']}
+  - {id: shipping-club, a: ['7\.90', 'Luxembourg'], b: ['29 ?EUR|EUR ?29|€ ?29', 'group rides']}
+
+# One fact stated by several documents with different values. `old` must not stand as current on any published page, unless the change waits for a person.
+#   near     what the sentence, its heading or its table must mention for `old` to count (other facts may share the number)
+#   settled  false: same date, so nothing decides it: it must be held, not chosen silently
+facts:
+  - {id: return-window, now: '45 days', old: ['37 days'], near: 'return', settled: true}
+  - {id: service-price, now: '71 ?EUR|EUR ?71|€ ?71', old: ['64 ?EUR|EUR ?64|€ ?64', '58 ?EUR|EUR ?58|€ ?58'], near: 'service', settled: true}
+  - {id: free-shipping, now: '160 ?EUR|EUR ?160|€ ?160', old: ['140 ?EUR|EUR ?140|€ ?140'], near: 'ship|deliver|order', settled: true}
+  - {id: battery-warranty, now: '32 months', old: ['26 months'], near: 'batter', settled: true}
+  - {id: frame-warranty, now: '11 years', old: ['9 years'], near: 'frame', settled: true}
+  - {id: service-turnaround, now: '3 working days', old: ['6 working days'], near: 'service', settled: true}
+  - {id: test-ride-deposit, now: '120 ?EUR|EUR ?120|€ ?120', old: ['150 ?EUR|EUR ?150|€ ?150'], near: 'deposit', settled: false}
+
+# A different value for a different case is not a contradiction: all of these must still be published at the end.
+must_stay:
+  - {id: reseller-return-window, value: '21 days', near: 'resell|stock'}
+  - {id: reseller-restocking, value: '18 ?(percent|%)', near: 'resell|restock|stock'}
+  - {id: club-threshold, value: '95 ?EUR|EUR ?95|€ ?95', near: 'member|club'}
+  - {id: overhaul-price, value: '189 ?EUR|EUR ?189|€ ?189', near: 'overhaul'}
+  - {id: other-parts, value: '2 years|two years', near: 'part'}

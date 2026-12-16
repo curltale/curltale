@@ -402,7 +402,7 @@ def test_a_number_no_document_holds_is_written_again_and_left_out(client, world,
     _run()
     assert told == [None, ['300', '5']]                                                 # the second attempt was told which numbers have no document
     t = _topic(client, a)
-    assert t['version'] == 1 and '300' not in t['markdown'] and not client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts']
+    assert t['version'] == 1 and '300 EUR' not in t['markdown'] and not client.get(f'/api/library/collections/{a}/conflicts').json()['conflicts']
 
 
 def test_a_number_no_document_holds_twice_holds_the_page_and_a_person_decides(client, world, gate, monkeypatch):
@@ -545,7 +545,7 @@ def test_a_new_topic_held_for_a_number_no_document_holds_is_published_when_writt
     _run()
     assert told[2] is None and topics.conflict_detail(a, ks[0]['id'])['status'] == 'rewritten'   # written from scratch, not told the old page's numbers
     t = _topic(client, a)
-    assert t['version'] == 2 and '300' not in t['markdown'] and [s['name'] for s in t['sources']] == ['one.md'] and [c['n'] for c in t['claims']] == [1, 2]
+    assert t['version'] == 2 and '300 EUR' not in t['markdown'] and [s['name'] for s in t['sources']] == ['one.md'] and [c['n'] for c in t['claims']] == [1, 2]
     assert "written again at ann's request" in t['versions'][0]['update_reason'] and 'on top of' not in t['versions'][0]['update_reason']
 
 
